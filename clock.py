@@ -27,10 +27,10 @@ from wakeonlan import send_magic_packet
 
 
 
-Window.size = (800, 480)
-Window.borderless = True
-Window.fullscreen = True
-Window.show_cursor = False
+# Window.size = (800, 480)
+# Window.borderless = False
+# Window.fullscreen = False
+# Window.show_cursor = False
 
 # c1 = calendar()
 # sch = c1.getEvents(strftime('%Y-%m-%d'))

@@ -26,18 +26,17 @@ def initialize():
 		# time.
 		creds = None
 
-		if os.path.exists('/home/pi/dev/smartClock/token.json'):
-			creds = Credentials.from_authorized_user_file('/home/pi/dev/smartClock/token.json', SCOPES)
+		if os.path.exists('token.json'):
+			creds = Credentials.from_authorized_user_file('token.json', SCOPES)
 		# If there are no (valid) credentials available, let the user log in.
 		if not creds or not creds.valid:
 			if creds and creds.expired and creds.refresh_token:
 				creds.refresh(Request())
 			else:
-				flow = InstalledAppFlow.from_client_secrets_file(
-							'/home/pi/dev/smartClock/credentials.json', SCOPES)
-				creds = flow.run_local_server(port=0)
+				flow = InstalledAppFlow.from_client_secrets_file('credentials.json', SCOPES)
+				creds = flow.run_local_server( host='127.0.0.1', port=8080,open_browser=False)
 			# Save the credentials for the next run
-			with open('/home/pi/dev/smartClock/token.json', 'w') as token:
+			with open('token.json', 'w') as token:
 				token.write(creds.to_json())
 
 def convertTime(time):
@@ -62,7 +61,7 @@ class event():
 class calendar:
 
 	def __init__(self):
-		creds = Credentials.from_authorized_user_file('/home/pi/dev/smartClock/token.json', SCOPES)
+		creds = Credentials.from_authorized_user_file('token.json', SCOPES)
 		service = build('calendar', 'v3', credentials=creds)
 		self.service = service
 		self.timeZone = service.calendars().get(calendarId = '2i5fq9518u7aqaourpqs2anor4@group.calendar.google.com').execute().get("timeZone")
@@ -159,7 +158,7 @@ class tasklist():
 class tasks:
 
 	def __init__(self):
-		creds = Credentials.from_authorized_user_file('/home/pi/dev/smartClock/token.json', SCOPES)
+		creds = Credentials.from_authorized_user_file('token.json', SCOPES)
 		service = build('tasks', 'v1', credentials=creds)
 		self.service = service
 
