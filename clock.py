@@ -25,12 +25,12 @@ from time import sleep
 
 from wakeonlan import send_magic_packet
 
+# SFTP TEST 123 adsa test 4
 
-
-# Window.size = (800, 480)
-# Window.borderless = False
-# Window.fullscreen = False
-# Window.show_cursor = False
+Window.size = (800, 480)
+Window.borderless = False
+Window.fullscreen = False
+Window.show_cursor = False
 
 # c1 = calendar()
 # sch = c1.getEvents(strftime('%Y-%m-%d'))
