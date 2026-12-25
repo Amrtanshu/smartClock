@@ -15,4 +15,8 @@
         <file alias="pages/TasksPage.qml">../qml/pages/TasksPage.qml</file>
         <file alias="qmldir">../qml/qmldir</file>
     </qresource>
+    <qresource prefix="/fonts">
+        <file alias="Roboto-Thin.ttf">../v1/Resources/Roboto-Thin.ttf</file>
+        <file alias="Roboto-Medium.ttf">../v1/Resources/Roboto-Medium.ttf</file>
+    </qresource>
 </RCC>

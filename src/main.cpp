@@ -2,5 +2,6 @@
 
 int main(int argc, char **argv)
 {
-    return runApplication(argc, argv);
+    Application application(argc, argv);
+    return application.run();
 }

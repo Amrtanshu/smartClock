@@ -1,2 +1,10 @@
 v1/token.json
 v1/credentials.json
+
+/build/
+/build-*/
+/cmake-build-*/
+
+# Local Google authorization files
+credentials.json
+token.json
