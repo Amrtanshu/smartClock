@@ -179,6 +179,7 @@ void TaskTests::migratesExistingCalendarDatabase()
         QVERIFY(connection.open());
         QSqlQuery query(connection);
         QVERIFY(query.exec("CREATE TABLE calendar_sync(calendar_id TEXT, day TEXT, synced_at_ms INTEGER)"));
+        QVERIFY(query.exec("CREATE TABLE calendar_events(calendar_id TEXT, day TEXT)"));
         QVERIFY(query.exec("INSERT INTO calendar_sync VALUES('fixture','2026-12-25',123)"));
         QVERIFY(query.exec("PRAGMA user_version=1"));
     }
@@ -187,7 +188,7 @@ void TaskTests::migratesExistingCalendarDatabase()
     QVERIFY(db.open(path));
     QSqlQuery query(db.connection());
     QVERIFY(query.exec("PRAGMA user_version") && query.next());
-    QCOMPARE(query.value(0).toInt(), 2);
+    QCOMPARE(query.value(0).toInt(), 4);
     QVERIFY(query.exec("SELECT synced_at_ms FROM calendar_sync") && query.next());
     QCOMPARE(query.value(0).toInt(), 123);
     TaskRepository repo(db);

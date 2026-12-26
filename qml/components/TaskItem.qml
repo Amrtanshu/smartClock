@@ -11,7 +11,7 @@ Rectangle {
     signal completionRequested(bool completed)
     signal deletionRequested()
 
-    height: 66
+    height: Math.max(65, summary.height + 16)
     color: "transparent"
 
     Rectangle {
@@ -52,6 +52,8 @@ Rectangle {
     }
 
     Column {
+        id: summary
+        spacing: 3
         anchors.left: check.right
         anchors.leftMargin: 5
         anchors.right: remove.left
@@ -62,11 +64,10 @@ Rectangle {
             width: parent.width
             text: root.title
             textFormat: Text.PlainText
-            elide: Text.ElideRight
-            color: Chloe.Theme.foreground
-            font.family: Chloe.Theme.thin
-            font.weight: Font.Thin
-            font.pixelSize: 30
+            wrapMode: Text.Wrap
+            color: root.completed ? Chloe.Theme.secondaryText : Chloe.Theme.foreground
+            font.family: Chloe.Theme.medium
+            font.pixelSize: 21
             font.strikeout: root.completed
         }
 
@@ -74,20 +75,20 @@ Rectangle {
             width: parent.width
             visible: root.due.length > 0
             text: root.due
-            color: Chloe.Theme.foreground
-            font.family: Chloe.Theme.thin
-            font.weight: Font.Thin
-            font.pixelSize: 18
+            color: Chloe.Theme.secondaryText
+            font.family: Chloe.Theme.medium
+            font.pixelSize: 15
         }
     }
 
     ChloeButton {
         id: remove
         anchors.right: parent.right
-        width: 72
-        height: parent.height
-        text: "Delete"
-        fontPixelSize: 19
+        width: 56
+        height: 54
+        anchors.verticalCenter: parent.verticalCenter
+        glyph: "trash"
+        accessibleName: "Delete " + root.title
         onClicked: root.deletionRequested()
     }
 }

@@ -38,14 +38,29 @@ GoogleCalendarClient::GoogleCalendarClient(QNetworkAccessManager &network, Googl
     });
 }
 
+void GoogleCalendarClient::discover()
+{
+    if (busy_)
+        return;
+    discovering_ = true;
+    begin();
+}
+
 void GoogleCalendarClient::fetch(const QString &calendarId, QDate first, QDate endExclusive)
 {
     if (busy_)
         return;
-    busy_ = true;
+    discovering_ = false;
     calendarId_ = calendarId;
     first_ = first;
     endExclusive_ = endExclusive;
+    begin();
+}
+
+void GoogleCalendarClient::begin()
+{
+    busy_ = true;
+    calendars_.clear();
     refreshedAfterUnauthorized_ = false;
     retries_ = 0;
     nextPage_.clear();
@@ -59,11 +74,17 @@ void GoogleCalendarClient::requestPage(const QByteArray &token)
 {
     const auto endpoint = QByteArray("https://www.googleapis.com/calendar/v3/calendars/") +
         QUrl::toPercentEncoding(calendarId_) + "/events";
-    auto url = QUrl::fromEncoded(endpoint);
+    auto url = QUrl::fromEncoded(discovering_
+        ? QByteArray("https://www.googleapis.com/calendar/v3/users/me/calendarList") : endpoint);
     const auto utc = [](QDate date) {
         return date.startOfDay().toUTC().toString(Qt::ISODate);
     };
     QUrlQuery query;
+    if (discovering_) {
+        query.addQueryItem("minAccessRole", "reader");
+        query.addQueryItem("showHidden", "true");
+        query.addQueryItem("fields", "nextPageToken,items(id,summary,summaryOverride,primary,accessRole,deleted)");
+    } else {
     // Pad for calendar/device zone differences; filter by the requested days after parsing.
     query.addQueryItem(QStringLiteral("timeMin"), utc(first_.addDays(-2)));
     query.addQueryItem(QStringLiteral("timeMax"), utc(endExclusive_.addDays(2)));
@@ -71,7 +92,8 @@ void GoogleCalendarClient::requestPage(const QByteArray &token)
     query.addQueryItem(QStringLiteral("orderBy"), QStringLiteral("startTime"));
     query.addQueryItem(QStringLiteral("showDeleted"), QStringLiteral("false"));
     query.addQueryItem(QStringLiteral("fields"),
-                       QStringLiteral("timeZone,nextPageToken,items(id,status,summary,start,end)"));
+                       QStringLiteral("timeZone,nextPageToken,items(id,status,summary,start,end,attendees(self,responseStatus),attendeesOmitted)"));
+    }
     if (!nextPage_.isEmpty())
         query.addQueryItem(QStringLiteral("pageToken"), QString::fromLatin1(QUrl::toPercentEncoding(nextPage_)));
     url.setQuery(query);
@@ -111,18 +133,34 @@ void GoogleCalendarClient::requestPage(const QByteArray &token)
             finishFailure(QStringLiteral("Google returned an invalid Calendar response."));
             return;
         }
-        auto zone = QTimeZone(page.value(QStringLiteral("timeZone")).toString().toUtf8());
-        if (!zone.isValid())
-            zone = QTimeZone::systemTimeZone();
-        for (const auto &item : page.value(QStringLiteral("items")).toArray()) {
-            const auto event = parseCalendarEvent(item.toObject(), zone);
-            if (!event || !overlapsCalendarDays(*event, first_, endExclusive_))
-                continue;
-            if (!event->id.isEmpty() && eventIds_.contains(event->id))
-                continue;
-            if (!event->id.isEmpty())
-                eventIds_.insert(event->id);
-            events_.append(*event);
+        if (discovering_) {
+            for (const auto &value : page.value("items").toArray()) {
+                const auto item = value.toObject();
+                const auto id = item.value("id").toString();
+                const auto role = item.value("accessRole").toString();
+                if (id.isEmpty() || eventIds_.contains(id) || item.value("deleted").toBool() ||
+                    role == "freeBusyReader" || role == "none")
+                    continue;
+                eventIds_.insert(id);
+                const auto name = item.value("summaryOverride").toString(item.value("summary").toString(id));
+                calendars_.append({id, name.isEmpty() ? id : name, item.value("primary").toBool()});
+            }
+        } else {
+            auto zone = QTimeZone(page.value(QStringLiteral("timeZone")).toString().toUtf8());
+            if (!zone.isValid())
+                zone = QTimeZone::systemTimeZone();
+            for (const auto &item : page.value(QStringLiteral("items")).toArray()) {
+                const auto event = parseCalendarEvent(item.toObject(), zone);
+                if (!event || !overlapsCalendarDays(*event, first_, endExclusive_))
+                    continue;
+                if (!event->id.isEmpty() && eventIds_.contains(event->id))
+                    continue;
+                if (!event->id.isEmpty())
+                    eventIds_.insert(event->id);
+                auto output = *event;
+                output.calendarId = calendarId_;
+                events_.append(output);
+            }
         }
 
         nextPage_ = page.value(QStringLiteral("nextPageToken")).toString();
@@ -137,9 +175,14 @@ void GoogleCalendarClient::requestPage(const QByteArray &token)
             return;
         }
 
-        auto complete = std::move(events_);
         busy_ = false;
-        emit fetched(complete);
+        if (discovering_) {
+            const auto complete = std::move(calendars_);
+            emit discovered(complete);
+        } else {
+            const auto complete = std::move(events_);
+            emit fetched(complete);
+        }
     });
 }
 

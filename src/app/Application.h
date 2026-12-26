@@ -11,6 +11,9 @@
 #include "../services/SettingsService.h"
 #include "../services/CalendarService.h"
 #include "../services/ClockService.h"
+#include "../services/AlarmService.h"
+#include "../services/EventNotifications.h"
+#include "../infrastructure/storage/AlarmRepository.h"
 
 #include <QGuiApplication>
 #include <QNetworkAccessManager>
@@ -38,5 +41,8 @@ private:
     std::unique_ptr<SettingsService> settings_;
     std::unique_ptr<BuzzerController> buzzer_;
     std::unique_ptr<PomodoroService> pomodoro_;
+    AlarmRepository alarmRepository_{database_};
+    std::unique_ptr<AlarmService> alarmService_;
+    std::unique_ptr<EventNotifications> eventNotifications_;
     QQmlApplicationEngine engine_;
 };

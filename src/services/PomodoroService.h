@@ -19,6 +19,7 @@ public:
     Q_PROPERTY(Mode mode READ mode NOTIFY stateChanged)
     Q_PROPERTY(bool running READ running NOTIFY stateChanged)
     Q_PROPERTY(int remainingSeconds READ remainingSeconds NOTIFY countdownChanged)
+    Q_PROPERTY(qreal progress READ progress NOTIFY countdownChanged)
     Q_PROPERTY(QString countdown READ countdown NOTIFY countdownChanged)
     Q_PROPERTY(int completedSessions READ completedSessions NOTIFY completedSessionsChanged)
 
@@ -29,6 +30,7 @@ public:
     bool running() const;
     int remainingSeconds() const { return displayedSeconds_; }
     QString countdown() const;
+    qreal progress() const;
     int completedSessions() const { return completedSessions_; }
 
     Q_INVOKABLE void start();
@@ -64,4 +66,5 @@ private:
     qint64 pausedRemaining_ = 0;
     int completedSessions_ = 0;
     int displayedSeconds_ = 0;
+    qint64 phaseDuration_ = 1;
 };

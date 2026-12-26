@@ -22,9 +22,16 @@ public:
 
     // Durations alternate on/off in milliseconds, starting with on.
     void playPattern(const QVector<int> &durations);
+    void playAlarmPattern(const QVector<int> &durations);
+    void stopAlarm();
+    void playEventPattern();
+    void stopEvent();
+    static QVector<int> classicPattern(bool repeating);
     void stop();
 
 private:
+    enum class Priority { Pomodoro, Event, Alarm };
+    void startPattern(const QVector<int> &durations, Priority priority);
     void advance();
     void setActive(bool active);
 
@@ -33,4 +40,5 @@ private:
     QVector<int> durations_;
     int step_ = 0;
     bool active_ = false;
+    Priority priority_ = Priority::Pomodoro;
 };

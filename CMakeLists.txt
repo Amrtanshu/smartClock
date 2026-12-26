@@ -28,6 +28,14 @@ set(CHLOE_TASK_SOURCES
     src/services/TaskService.cpp
     src/services/TaskService.h
 )
+set(CHLOE_ALARM_SOURCES
+    src/services/AlarmSchedule.cpp
+    src/services/AlarmService.cpp
+    src/services/AlarmService.h
+    src/models/AlarmModel.cpp
+    src/models/AlarmModel.h
+    src/infrastructure/storage/AlarmRepository.cpp
+)
 add_executable(chloe
     src/main.cpp
     src/app/Application.cpp
@@ -35,6 +43,8 @@ add_executable(chloe
     src/services/ClockService.h
     src/services/CalendarService.cpp
     src/services/CalendarService.h
+    src/services/EventNotifications.cpp
+    src/services/EventNotifications.h
     src/models/CalendarModel.cpp
     src/models/CalendarModel.h
     src/infrastructure/google/GoogleAuth.cpp
@@ -44,6 +54,7 @@ add_executable(chloe
     ${CHLOE_STORAGE_SOURCES}
     ${CHLOE_POMODORO_SOURCES}
     ${CHLOE_TASK_SOURCES}
+    ${CHLOE_ALARM_SOURCES}
     resources/resources.qrc
 )
 set_target_properties(chloe PROPERTIES
@@ -58,6 +69,9 @@ if(BUILD_TESTING)
     find_package(Qt5 5.15 REQUIRED COMPONENTS Test)
     add_executable(calendar_tests
         tests/CalendarTests.cpp
+        src/services/EventNotifications.cpp
+        src/infrastructure/hardware/BuzzerController.cpp
+        ${CHLOE_ALARM_SOURCES}
         src/services/CalendarService.cpp
         ${CHLOE_STORAGE_SOURCES}
         src/models/CalendarModel.cpp
@@ -97,4 +111,17 @@ if(BUILD_TESTING)
     )
     target_link_libraries(task_tests PRIVATE Qt5::Test Qt5::Network Qt5::Sql)
     add_test(NAME task_unit_tests COMMAND task_tests)
+
+    add_executable(alarm_tests
+        tests/AlarmTests.cpp
+        src/infrastructure/storage/Database.cpp
+        src/infrastructure/hardware/BuzzerController.cpp
+        ${CHLOE_ALARM_SOURCES}
+    )
+    target_include_directories(alarm_tests PRIVATE src)
+    set_target_properties(alarm_tests PROPERTIES
+        CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF
+    )
+    target_link_libraries(alarm_tests PRIVATE Qt5::Test Qt5::Sql)
+    add_test(NAME alarm_unit_tests COMMAND alarm_tests)
 endif()

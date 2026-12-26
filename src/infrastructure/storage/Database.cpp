@@ -50,7 +50,7 @@ bool Database::migrate()
         version = query.value(0).toInt();
     }
 
-    constexpr int latestVersion = 2;
+    constexpr int latestVersion = 4;
     if (version < 0 || version > latestVersion)
         return false;
     if (version == latestVersion)
@@ -124,6 +124,44 @@ bool Database::migrate()
             )")) && query.exec(QStringLiteral(
                 "CREATE INDEX task_outbox_by_task ON task_outbox(list_id,task_id,id)")) &&
                 query.exec(QStringLiteral("PRAGMA user_version = 2"));
+        }
+        if (migrated && version < 3) {
+            migrated = query.exec(QStringLiteral(R"(
+                CREATE TABLE alarms (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    minute INTEGER NOT NULL CHECK(minute BETWEEN 0 AND 1439),
+                    weekdays INTEGER NOT NULL CHECK(weekdays BETWEEN 0 AND 127),
+                    label TEXT NOT NULL,
+                    enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),
+                    one_time_date TEXT NOT NULL,
+                    armed_from INTEGER NOT NULL,
+                    revision INTEGER NOT NULL DEFAULT 0
+                )
+            )")) && query.exec(QStringLiteral(R"(
+                CREATE TABLE alarm_occurrences (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    alarm_id INTEGER NOT NULL REFERENCES alarms(id) ON DELETE CASCADE,
+                    local_date TEXT,
+                    scheduled INTEGER NOT NULL,
+                    label TEXT NOT NULL,
+                    state INTEGER NOT NULL DEFAULT 0 CHECK(state IN (0,1,2,3)),
+                    started_at INTEGER NOT NULL DEFAULT 0,
+                    activation INTEGER NOT NULL DEFAULT 0,
+                    UNIQUE(alarm_id,local_date,activation)
+                )
+            )")) && query.exec(QStringLiteral(
+                "CREATE UNIQUE INDEX alarm_one_ringing ON alarm_occurrences(state) WHERE state=1")) &&
+                query.exec(QStringLiteral(
+                "CREATE INDEX alarm_ready_idx ON alarm_occurrences(scheduled,id) WHERE state IN (0,1)")) &&
+                query.exec(QStringLiteral("PRAGMA user_version = 3"));
+        }
+        if (migrated && version < 4) {
+            migrated = query.exec("ALTER TABLE calendar_events ADD COLUMN notify_eligible INTEGER NOT NULL DEFAULT 0") &&
+                query.exec("CREATE TABLE calendars (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, "
+                           "is_primary INTEGER NOT NULL, show_home INTEGER NOT NULL, notify INTEGER NOT NULL)") &&
+                query.exec("CREATE TABLE calendar_notified (calendar_id TEXT NOT NULL, event_id TEXT NOT NULL, "
+                           "PRIMARY KEY(calendar_id,event_id))") &&
+                query.exec("PRAGMA user_version = 4");
         }
     }
 

@@ -89,9 +89,51 @@ std::unique_ptr<BuzzerOutput> BuzzerController::gpioOutput(const QString &chipPa
 
 void BuzzerController::playPattern(const QVector<int> &durations)
 {
-    stop();
-    if (std::any_of(durations.cbegin(), durations.cend(), [](int ms) { return ms <= 0; }))
+    if (priority_ == Priority::Pomodoro)
+        startPattern(durations, Priority::Pomodoro);
+}
+
+void BuzzerController::playAlarmPattern(const QVector<int> &durations)
+{
+    if (durations.size() % 2 == 0)
+        startPattern(durations, Priority::Alarm);
+}
+
+void BuzzerController::stopAlarm()
+{
+    if (priority_ == Priority::Alarm)
+        stop();
+}
+
+QVector<int> BuzzerController::classicPattern(bool repeating)
+{
+    constexpr int beep = 150;
+    constexpr int pause = 1000;
+    QVector<int> pattern{beep, beep, beep, beep, beep, beep, beep};
+    if (repeating)
+        pattern.append(pause);
+    return pattern;
+}
+
+void BuzzerController::playEventPattern()
+{
+    if (priority_ != Priority::Alarm)
+        startPattern(classicPattern(false), Priority::Event);
+}
+
+void BuzzerController::stopEvent()
+{
+    if (priority_ == Priority::Event)
+        stop();
+}
+
+void BuzzerController::startPattern(const QVector<int> &durations, Priority priority)
+{
+    if (durations.isEmpty() ||
+        std::any_of(durations.cbegin(), durations.cend(), [](int ms) { return ms <= 0; }))
         return;
+    stop();
+    priority_ = priority;
     durations_ = durations;
     advance();
 }
@@ -99,6 +141,7 @@ void BuzzerController::playPattern(const QVector<int> &durations)
 void BuzzerController::stop()
 {
     timer_.stop();
+    priority_ = Priority::Pomodoro;
     durations_.clear();
     step_ = 0;
     setActive(false);
@@ -107,8 +150,11 @@ void BuzzerController::stop()
 void BuzzerController::advance()
 {
     if (step_ >= durations_.size()) {
-        stop();
-        return;
+        if (priority_ != Priority::Alarm) {
+            stop();
+            return;
+        }
+        step_ = 0;
     }
 
     setActive(step_ % 2 == 0);

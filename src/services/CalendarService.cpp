@@ -2,15 +2,14 @@
 #include "../infrastructure/google/GoogleCalendarClient.h"
 
 #include <QLocale>
-#include <QSet>
-#include <QStringList>
+#include <QVariantMap>
+#include <algorithm>
 #include <utility>
 
 namespace {
-constexpr int syncIntervalSeconds = 15 * 60;
-
-QDate rollingFirst(QDate today) { return today.addDays(-7); }
-QDate rollingEnd(QDate today) { return today.addDays(31); }
+constexpr int refreshSeconds = 900;
+QDate windowStart(QDate today) { return today.addDays(-7); }
+QDate windowEnd(QDate today) { return today.addDays(31); }
 }
 
 CalendarService::CalendarService(QObject *parent) : QObject(parent) {}
@@ -20,204 +19,271 @@ void CalendarService::start(GoogleCalendarClient &client, CalendarStore *store,
 {
     client_ = &client;
     store_ = store;
-    calendarId_ = calendarId;
     demo_ = demo;
-
-    if (!demo_ && !calendarId_.isEmpty()) {
-        cacheError_ = !store_ || !store_->load(calendarId_, rollingFirst(observedToday_),
-                                                rollingEnd(observedToday_), rollingCache_);
-        rebuildHomeEvents();
-        showSelectedDay();
+    configured_ = calendarId;
+    if (demo_) {
+        entries_ = {{"demo-home", "Studio calendar", true, true, false},
+                    {"demo-personal", "Personal projects and appointments", false, false, false}};
+    } else {
+        if (store_)
+            entries_ = store_->calendars();
+        if (configured_ == "primary") {
+            for (const auto &entry : entries_)
+                if (entry.primary)
+                    configured_ = entry.id;
+        }
+        if (!configured_.isEmpty() && std::none_of(entries_.cbegin(), entries_.cend(), [this](const CalendarInfo &entry) {
+                return entry.id == configured_;
+            }))
+            entries_.prepend({configured_, "Configured calendar", false, true, true});
+        for (const auto &entry : entries_)
+            load(entry.id, windowStart(observedToday_), windowEnd(observedToday_));
     }
 
+    connect(&client, &GoogleCalendarClient::discovered, this, [this](const QVector<CalendarInfo> &found) {
+        discovering_ = false;
+        discoveryError_.clear();
+        acceptCalendars(found);
+        addRollingRequests();
+        requestDay();
+        pump();
+    });
     connect(&client, &GoogleCalendarClient::fetched, this, [this](const CalendarEvents &events) {
-        const auto now = QDateTime::currentDateTimeUtc();
-        auto updated = CalendarStore::snapshot(events, requestFirst_, requestEnd_, now);
-        cacheError_ = !store_ || !store_->replace(calendarId_, updated);
-
-        if (fetchingHome_) {
-            for (auto day = updated.cbegin(); day != updated.cend(); ++day) {
-                dayCache_.remove(day.key());
-                cachedDays_.removeAll(day.key());
+        const auto request = std::exchange(active_, {});
+        auto days = CalendarStore::snapshot(events, request.first, request.end, QDateTime::currentDateTimeUtc());
+        if (store_ && !store_->replace(request.id, days))
+            storageError_ = "Could not save the calendar cache.";
+        auto &cache = caches_[request.id];
+        for (auto it = days.cbegin(); it != days.cend(); ++it)
+            cache.insert(it.key(), it.value());
+        if (request.rolling) {
+            for (auto it = cache.begin(); it != cache.end();) {
+                if ((it.key() < request.first || it.key() >= request.end) && it.key() != selectedDay_)
+                    it = cache.erase(it);
+                else
+                    ++it;
             }
-            // Keep the displayed day if midnight moved it out of the rolling window.
-            const auto oldDay = rollingCache_.constFind(selectedDay_);
-            if (oldDay != rollingCache_.cend() && !updated.contains(selectedDay_))
-                rememberDay(selectedDay_, oldDay.value());
-            rollingCache_ = std::move(updated);
-            homeError_.clear();
-            if (rollingCache_.contains(selectedDay_))
-                dayError_.clear();
-            rebuildHomeEvents();
-        } else {
-            rememberDay(requestFirst_, updated.value(requestFirst_));
-            if (rollingCache_.contains(requestFirst_)) {
-                rollingCache_.insert(requestFirst_, updated.value(requestFirst_));
-                rebuildHomeEvents();
-            }
-            if (requestFirst_ == selectedDay_)
-                dayError_.clear();
         }
-        if (selectedDay_ >= requestFirst_ && selectedDay_ < requestEnd_)
-            showSelectedDay();
-        processQueue();
+        errors_.remove(request.id);
+        rebuildHome();
+        if (selectedDay_ >= request.first && selectedDay_ < request.end)
+            showDay();
+        pump();
     });
     connect(&client, &GoogleCalendarClient::failed, this, [this](const QString &message) {
-        if (fetchingHome_)
-            homeError_ = message;
-        else if (requestFirst_ == selectedDay_)
-            dayError_ = message;
-        processQueue();
+        if (discovering_) {
+            discovering_ = false;
+            discoveryError_ = message;
+            addRollingRequests();
+            requestDay();
+        } else {
+            errors_[active_.id] = message;
+            active_ = {};
+        }
+        pump();
     });
 
     connect(&tickTimer_, &QTimer::timeout, this, [this] {
-        const auto day = QDate::currentDate();
-        if (day != observedToday_) {
-            observedToday_ = day;
+        const auto today = QDate::currentDate();
+        if (today != observedToday_) {
+            observedToday_ = today;
             refresh();
         }
+        model_.setNow(QDateTime::currentDateTimeUtc());
         updateHome();
-        if (reportedStale_ != staleData())
-            notifyStatus();
+        if (reportedStale_ != staleData()) {
+            reportedStale_ = staleData();
+            emit statusChanged();
+        }
     });
     connect(&refreshTimer_, &QTimer::timeout, this, &CalendarService::refresh);
     tickTimer_.start(1000);
-    refreshTimer_.start(syncIntervalSeconds * 1000);
+    refreshTimer_.start(refreshSeconds * 1000);
+    rebuildHome();
+    showDay();
+    emit calendarsChanged();
     refresh();
+}
+
+void CalendarService::acceptCalendars(const QVector<CalendarInfo> &found)
+{
+    auto old = entries_;
+    if (store_) {
+        for (const auto &saved : store_->calendars()) {
+            if (std::none_of(old.cbegin(), old.cend(), [&saved](const CalendarInfo &entry) { return entry.id == saved.id; }))
+                old.append(saved);
+        }
+    }
+    auto updated = found;
+    if (configured_ == "primary") {
+        for (const auto &entry : found) {
+            if (entry.primary) {
+                if (store_ && !store_->movePrimaryCache(entry.id))
+                    storageError_ = "Could not migrate the primary calendar cache.";
+                if (caches_.contains("primary") && !caches_.contains(entry.id)) {
+                    auto alias = caches_.take("primary");
+                    for (auto &day : alias)
+                        for (auto &event : day.events)
+                            event.calendarId = entry.id;
+                    caches_.insert(entry.id, alias);
+                }
+                if (selected_ == "primary")
+                    selected_ = entry.id;
+                configured_ = entry.id;
+                break;
+            }
+        }
+    }
+    if (!configured_.isEmpty() && std::none_of(updated.cbegin(), updated.cend(), [this](const CalendarInfo &entry) {
+            return entry.id == configured_;
+        }))
+        updated.prepend({configured_, "Configured calendar"});
+    for (auto &entry : updated) {
+        const auto oldEntry = std::find_if(old.cbegin(), old.cend(), [&](const CalendarInfo &candidate) {
+            return candidate.id == entry.id || (entry.id == configured_ && candidate.id == "primary");
+        });
+        entry.home = oldEntry != old.cend() ? oldEntry->home : entry.id == configured_;
+        entry.notify = oldEntry != old.cend() ? oldEntry->notify : entry.id == configured_;
+        if (store_ && !store_->saveCalendar(entry))
+            storageError_ = "Could not save calendar preferences.";
+        if (!caches_.contains(entry.id))
+            load(entry.id, windowStart(observedToday_), windowEnd(observedToday_));
+    }
+    entries_ = updated;
+    if (!selected_.isEmpty() && std::none_of(entries_.cbegin(), entries_.cend(), [this](const CalendarInfo &entry) {
+            return entry.id == selected_;
+        })) {
+        selected_.clear();
+        emit selectionChanged();
+    }
+    rebuildHome();
+    showDay();
+    emit calendarsChanged();
+}
+
+void CalendarService::load(const QString &id, QDate first, QDate end)
+{
+    if (!store_)
+        return;
+    CalendarSnapshots days;
+    if (!store_->load(id, first, end, days)) {
+        storageError_ = "Could not read the calendar cache.";
+        return;
+    }
+    for (auto it = days.cbegin(); it != days.cend(); ++it)
+        caches_[id].insert(it.key(), it.value());
 }
 
 QString CalendarService::selectedDate() const
 {
-    return QLocale::c().toString(selectedDay_, QStringLiteral("dd/MM/yyyy - dddd"));
+    return QLocale::c().toString(selectedDay_, QStringLiteral("ddd, d MMM yyyy"));
 }
 
-const CalendarDaySnapshot *CalendarService::selectedSnapshot() const
+QVariantList CalendarService::calendars() const
 {
-    const auto browsed = dayCache_.constFind(selectedDay_);
-    if (browsed != dayCache_.cend())
-        return &browsed.value();
-    const auto rolling = rollingCache_.constFind(selectedDay_);
-    return rolling == rollingCache_.cend() ? nullptr : &rolling.value();
+    QVariantList result;
+    for (const auto &entry : entries_)
+        result.append(QVariantMap{{"id", entry.id}, {"name", entry.name}, {"home", entry.home}, {"notify", entry.notify}});
+    return result;
 }
 
-QString CalendarService::selectedError() const
+QString CalendarService::monthTitle(int offset) const
 {
-    if (!dayError_.isEmpty())
-        return dayError_;
-    if (selectedDay_ >= rollingFirst(observedToday_) && selectedDay_ < rollingEnd(observedToday_))
-        return homeError_;
-    return {};
+    return QLocale::c().toString(selectedDay_.addMonths(offset), QStringLiteral("MMMM yyyy"));
 }
 
-QDateTime CalendarService::lastSuccessfulSync() const
+QVariantList CalendarService::monthDays(int offset) const
 {
-    const auto *snapshot = selectedSnapshot();
-    return snapshot ? snapshot->syncedAt : QDateTime();
-}
-
-bool CalendarService::staleData() const
-{
-    const auto *snapshot = selectedSnapshot();
-    if (!snapshot)
-        return false;
-    return !snapshot->refreshedThisRun || !selectedError().isEmpty() ||
-        snapshot->syncedAt.secsTo(QDateTime::currentDateTimeUtc()) >= syncIntervalSeconds;
-}
-
-QString CalendarService::calendarStatus() const
-{
-    if (demo_)
-        return model_.rowCount() == 0 ? QStringLiteral("No events") : QString();
-    if (calendarId_.isEmpty())
-        return QStringLiteral("Calendar is not configured.");
-
-    QStringList lines;
-    const auto syncedAt = lastSuccessfulSync();
-    if (syncedAt.isValid()) {
-        const auto stamp = QLocale::c().toString(syncedAt.toLocalTime(), QStringLiteral("dd/MM/yyyy HH:mm"));
-        lines.append(staleData() ? QStringLiteral("Cached · last synced %1").arg(stamp)
-                                 : QStringLiteral("Last synced %1").arg(stamp));
+    const auto date = selectedDay_.addMonths(offset);
+    const QDate first(date.year(), date.month(), 1);
+    QVariantList days;
+    for (int i = 0; i < 42; ++i) {
+        const auto day = first.addDays(i - first.dayOfWeek() + 1);
+        days.append(QVariantMap{{"text", QString::number(day.day())}, {"iso", day.toString(Qt::ISODate)},
+            {"inMonth", day.month() == first.month()}, {"selected", day == selectedDay_}});
     }
-    const auto error = selectedError();
-    if (!error.isEmpty())
-        lines.append(error);
-    else if (!syncedAt.isValid() && client_ && client_->busy())
-        lines.append(QStringLiteral("Loading calendar…"));
-    else if (model_.rowCount() == 0)
-        lines.append(QStringLiteral("No events"));
-    if (cacheError_)
-        lines.append(QStringLiteral("Calendar cache unavailable."));
-    return lines.join(QLatin1Char('\n'));
+    return days;
 }
 
 void CalendarService::previousDay() { selectDay(selectedDay_.addDays(-1)); }
 void CalendarService::today() { selectDay(QDate::currentDate()); }
 void CalendarService::nextDay() { selectDay(selectedDay_.addDays(1)); }
+void CalendarService::chooseDate(const QString &iso) { selectDay(QDate::fromString(iso, Qt::ISODate)); }
 
 void CalendarService::selectDay(QDate day)
 {
     if (!day.isValid())
         return;
-
-    if (selectedDay_ != day)
-        dayError_.clear();
     selectedDay_ = day;
-    if (!demo_ && !selectedSnapshot() && store_ && !calendarId_.isEmpty()) {
-        CalendarSnapshots cached;
-        if (store_->load(calendarId_, day, day.addDays(1), cached)) {
-            if (cached.contains(day))
-                rememberDay(day, cached.value(day));
+    requestDay();
+    showDay();
+    emit dateChanged();
+    pump();
+}
+
+void CalendarService::chooseCalendar(const QString &id)
+{
+    if (id == selected_ || (!id.isEmpty() && std::none_of(entries_.cbegin(), entries_.cend(),
+            [&](const CalendarInfo &entry) { return entry.id == id; })))
+        return;
+    selected_ = id;
+    emit selectionChanged();
+    requestDay();
+    showDay();
+    pump();
+}
+
+void CalendarService::setPreferences(const QString &id, bool home, bool notify)
+{
+    for (auto &entry : entries_) {
+        if (entry.id != id)
+            continue;
+        auto updated = entry;
+        updated.home = home;
+        updated.notify = notify;
+        if (!demo_ && (!store_ || !store_->saveCalendar(updated))) {
+            storageError_ = "Could not save calendar preferences.";
         } else {
-            cacheError_ = true;
+            entry = updated;
+            rebuildHome();
+        }
+        emit calendarsChanged();
+        emit statusChanged();
+        break;
+    }
+}
+
+void CalendarService::showDay()
+{
+    CalendarEvents events;
+    for (const auto &entry : entries_) {
+        if (!selected_.isEmpty() && selected_ != entry.id)
+            continue;
+        auto day = demo_ ? demoEvents(selectedDay_, entry) : caches_.value(entry.id).value(selectedDay_).events;
+        for (auto &event : day) {
+            event.calendarName = entry.name;
+            events.append(event);
         }
     }
-
-    const bool alreadyFetching = client_ && client_->busy() &&
-        day >= requestFirst_ && day < requestEnd_;
-    const auto *snapshot = selectedSnapshot();
-    const bool inRollingWindow = day >= rollingFirst(observedToday_) && day < rollingEnd(observedToday_);
-    const bool fresh = snapshot && !staleData();
-    queuedDay_ = !demo_ && !alreadyFetching && !fresh && (!inRollingWindow || !snapshot)
-        ? day : QDate();
-    showSelectedDay();
-    emit dateChanged();
-    processQueue();
+    model_.setEvents(std::move(events));
 }
 
-void CalendarService::rememberDay(QDate day, const CalendarDaySnapshot &snapshot)
+void CalendarService::rebuildHome()
 {
-    cachedDays_.removeAll(day);
-    cachedDays_.append(day);
-    dayCache_.insert(day, snapshot);
-    if (cachedDays_.size() > 14)
-        dayCache_.remove(cachedDays_.takeFirst());
-}
-
-void CalendarService::showSelectedDay()
-{
-    if (demo_) {
-        model_.setEvents(demoEvents(selectedDay_, selectedDay_.addDays(1)));
-    } else {
-        const auto *snapshot = selectedSnapshot();
-        model_.setEvents(snapshot ? snapshot->events : CalendarEvents{});
-    }
-}
-
-void CalendarService::rebuildHomeEvents()
-{
-    // Cross-midnight events occur in multiple day snapshots. Keep one copy per event ID.
     homeEvents_.clear();
-    QSet<QString> seen;
-    for (auto date = rollingFirst(observedToday_); date < rollingEnd(observedToday_); date = date.addDays(1)) {
-        const auto day = rollingCache_.constFind(date);
-        if (day == rollingCache_.cend())
+    for (const auto &entry : entries_) {
+        if (!entry.home)
             continue;
-        for (const auto &event : day->events) {
-            if (!event.id.isEmpty() && seen.contains(event.id))
-                continue;
-            if (!event.id.isEmpty())
-                seen.insert(event.id);
-            homeEvents_.append(event);
+        QSet<QString> seen;
+        for (auto day = observedToday_.addDays(-1); day < windowEnd(observedToday_); day = day.addDays(1)) {
+            const auto events = demo_ ? demoEvents(day, entry) : caches_.value(entry.id).value(day).events;
+            for (const auto &event : events) {
+                if (!event.id.isEmpty() && seen.contains(event.id))
+                    continue;
+                if (!event.id.isEmpty())
+                    seen.insert(event.id);
+                homeEvents_.append(event);
+            }
         }
     }
     updateHome();
@@ -225,84 +291,188 @@ void CalendarService::rebuildHomeEvents()
 
 void CalendarService::updateHome()
 {
-    const auto selection = selectCalendarEvents(homeEvents_, QDateTime::currentDateTime());
-    const auto title = [](const CalendarEvent *event) {
-        return event ? event->title : QString();
-    };
-    const auto time = [](const CalendarEvent *event) {
-        return event ? calendarTimeRange(*event) : QString();
-    };
-    const auto currentTitle = title(selection.current);
+    const auto selection = selectCalendarEvents(homeEvents_, QDateTime::currentDateTimeUtc());
+    const auto title = [](const CalendarEvent *event) { return event ? event->title : QString(); };
+    const auto time = [](const CalendarEvent *event) { return event ? calendarTimeRange(*event) : QString(); };
+    const auto current = title(selection.current);
+    const auto upcoming = title(selection.upcoming);
     const auto currentTime = time(selection.current);
-    const auto upcomingTitle = title(selection.upcoming);
     const auto upcomingTime = time(selection.upcoming);
-    if (currentTitle_ == currentTitle && currentTime_ == currentTime &&
-        upcomingTitle_ == upcomingTitle && upcomingTime_ == upcomingTime)
+    if (current == currentTitle_ && upcoming == upcomingTitle_ &&
+        currentTime == currentTime_ && upcomingTime == upcomingTime_)
         return;
-    currentTitle_ = currentTitle;
+    currentTitle_ = current;
+    upcomingTitle_ = upcoming;
     currentTime_ = currentTime;
-    upcomingTitle_ = upcomingTitle;
     upcomingTime_ = upcomingTime;
     emit eventsChanged();
+}
+
+CalendarEvents CalendarService::notificationEvents(const QDateTime &now) const
+{
+    CalendarEvents result;
+    if (demo_)
+        return result;
+    for (const auto &entry : entries_) {
+        if (!entry.notify)
+            continue;
+        const auto today = now.toLocalTime().date();
+        for (const auto &day : {today.addDays(-1), today}) {
+            const auto events = caches_.value(entry.id).value(day).events;
+            for (auto event : events) {
+                if (event.start.toLocalTime().date() != day || !event.canNotify || event.allDay)
+                    continue;
+                const auto age = event.start.msecsTo(now);
+                if (age >= 0 && age < 60000) {
+                    event.calendarId = entry.id;
+                    event.calendarName = entry.name;
+                    result.append(event);
+                }
+            }
+        }
+    }
+    return result;
 }
 
 void CalendarService::refresh()
 {
     if (demo_) {
-        homeEvents_ = demoEvents(rollingFirst(observedToday_), rollingEnd(observedToday_));
-        updateHome();
-        showSelectedDay();
-        notifyStatus();
+        rebuildHome();
+        showDay();
         return;
     }
-    if (calendarId_.isEmpty() || !client_)
+    if (!client_ || client_->busy())
         return;
-    if (!client_->busy() || !fetchingHome_ || requestFirst_ != rollingFirst(observedToday_))
-        homeQueued_ = true;
-    const bool alreadyFetching = client_->busy() &&
-        selectedDay_ >= requestFirst_ && selectedDay_ < requestEnd_;
-    queuedDay_ = alreadyFetching ? QDate() : selectedDay_;
-    processQueue();
+    if (!discoveryAge_.isValid() || discoveryAge_.elapsed() >= 3600000) {
+        discoveryAge_.start();
+        discovering_ = true;
+        client_->discover();
+        emit statusChanged();
+        return;
+    }
+    addRollingRequests();
+    requestDay();
+    pump();
 }
 
-void CalendarService::processQueue()
+void CalendarService::addRollingRequests()
 {
-    if (demo_ || calendarId_.isEmpty() || !client_ || client_->busy()) {
-        notifyStatus();
-        return;
-    }
-    if (homeQueued_) {
-        homeQueued_ = false;
-        fetchingHome_ = true;
-        requestFirst_ = rollingFirst(observedToday_);
-        requestEnd_ = rollingEnd(observedToday_);
-        if (queuedDay_ >= requestFirst_ && queuedDay_ < requestEnd_)
-            queuedDay_ = {};
-        client_->fetch(calendarId_, requestFirst_, requestEnd_);
-    } else if (queuedDay_.isValid()) {
-        fetchingHome_ = false;
-        requestFirst_ = queuedDay_;
-        queuedDay_ = {};
-        requestEnd_ = requestFirst_.addDays(1);
-        client_->fetch(calendarId_, requestFirst_, requestEnd_);
-    }
-    notifyStatus();
+    queue_.clear();
+    const auto append = [this](const QString &id) {
+        queue_.append({id, windowStart(observedToday_), windowEnd(observedToday_), true});
+    };
+    for (const auto &entry : entries_)
+        if (entry.id == configured_)
+            append(entry.id);
+    for (const auto &entry : entries_)
+        if (entry.id != configured_)
+            append(entry.id);
 }
 
-void CalendarService::notifyStatus()
+void CalendarService::requestDay()
 {
+    if (demo_ || !client_)
+        return;
+    for (int i = queue_.size() - 1; i >= 0; --i)
+        if (!queue_.at(i).rolling)
+            queue_.removeAt(i);
+    for (const auto &entry : entries_) {
+        if (!selected_.isEmpty() && selected_ != entry.id)
+            continue;
+        auto &cache = caches_[entry.id];
+        if (!cache.contains(selectedDay_))
+            load(entry.id, selectedDay_, selectedDay_.addDays(1));
+        if (cache.size() > 48) {
+            for (auto it = cache.begin(); it != cache.end();) {
+                if (it.key() != selectedDay_ &&
+                    (it.key() < windowStart(observedToday_) || it.key() >= windowEnd(observedToday_)))
+                    it = cache.erase(it);
+                else
+                    ++it;
+            }
+        }
+        const auto day = cache.value(selectedDay_);
+        const bool covered = (active_.id == entry.id && selectedDay_ >= active_.first && selectedDay_ < active_.end) ||
+            std::any_of(queue_.cbegin(), queue_.cend(), [&](const Request &r) {
+                return r.id == entry.id && selectedDay_ >= r.first && selectedDay_ < r.end;
+            });
+        if (!covered && (!day.refreshedThisRun || day.syncedAt.secsTo(QDateTime::currentDateTimeUtc()) >= refreshSeconds))
+            queue_.prepend({entry.id, selectedDay_, selectedDay_.addDays(1), false});
+    }
+}
+
+void CalendarService::pump()
+{
+    if (!demo_ && client_ && !client_->busy() && !queue_.isEmpty()) {
+        active_ = queue_.takeFirst();
+        client_->fetch(active_.id, active_.first, active_.end);
+    }
     reportedStale_ = staleData();
     emit statusChanged();
 }
 
-CalendarEvents CalendarService::demoEvents(QDate first, QDate endExclusive) const
+QDateTime CalendarService::lastSuccessfulSync() const
 {
-    CalendarEvents events;
-    const auto now = QDateTime::currentDateTime();
-    for (auto date = first; date < endExclusive; date = date.addDays(1)) {
-        const QDateTime start(date, QTime(date == now.date() ? now.time().hour() : 9, 0));
-        events.append({{}, QStringLiteral("Office"), start, start.addSecs(3600)});
-        events.append({{}, QStringLiteral("Commute"), start.addSecs(3600), start.addSecs(5400)});
+    QDateTime result;
+    for (const auto &entry : entries_) {
+        if (!selected_.isEmpty() && selected_ != entry.id)
+            continue;
+        const auto stamp = caches_.value(entry.id).value(selectedDay_).syncedAt;
+        if (stamp.isValid() && (!result.isValid() || stamp < result))
+            result = stamp;
     }
-    return events;
+    return result;
+}
+
+bool CalendarService::staleData() const
+{
+    const auto now = QDateTime::currentDateTimeUtc();
+    for (const auto &entry : entries_) {
+        if (!selected_.isEmpty() && selected_ != entry.id)
+            continue;
+        const auto day = caches_.value(entry.id).value(selectedDay_);
+        if (day.syncedAt.isValid() && (!day.refreshedThisRun || errors_.contains(entry.id) ||
+                                      day.syncedAt.secsTo(now) >= refreshSeconds))
+            return true;
+    }
+    return false;
+}
+
+QString CalendarService::calendarStatus() const
+{
+    if (!storageError_.isEmpty())
+        return storageError_;
+    if (!demo_ && !client_)
+        return {};
+    const auto sync = lastSuccessfulSync();
+    const auto cachedInfo = sync.isValid() ? QStringLiteral(" · last synced %1")
+        .arg(QLocale::c().toString(sync.toLocalTime(), QStringLiteral("MMM d, h:mm AP"))) : QString();
+    if (!selected_.isEmpty() && errors_.contains(selected_))
+        return errors_.value(selected_) + cachedInfo;
+    if (discovering_ || !queue_.isEmpty() || (client_ && client_->busy()))
+        return "Syncing calendars…";
+    if (!discoveryError_.isEmpty() && entries_.isEmpty())
+        return discoveryError_;
+    if (selected_.isEmpty() && !errors_.isEmpty())
+        return QStringLiteral("%1 calendar(s) unavailable").arg(errors_.size()) + cachedInfo;
+    if (!discoveryError_.isEmpty())
+        return QStringLiteral("Calendar discovery unavailable") + cachedInfo;
+    if (staleData())
+        return QStringLiteral("Showing cached events") + cachedInfo;
+    if (model_.rowCount() == 0)
+        return "No events for this day";
+    return {};
+}
+
+CalendarEvents CalendarService::demoEvents(QDate day, const CalendarInfo &info) const
+{
+    const auto now = QDateTime::currentDateTime();
+    const QDateTime start(day, QTime(day == now.date() ? now.time().hour() : 9, 0));
+    if (info.primary)
+        return {{"office", "Office", start, start.addSecs(3600), false, info.id, info.name},
+                {"commute", "Commute", start.addSecs(3600), start.addSecs(5400), false, info.id, info.name},
+                {"review", "Review the mechanical layout, prepare a checklist for the next assembly and document observations",
+                             start.addSecs(7200), start.addSecs(9000), false, info.id, info.name}};
+    return {{"personal", "Project planning", start.addSecs(1800), start.addSecs(4500), false, info.id, info.name},
+            {"day", "Personal project day", day.startOfDay(), day.addDays(1).startOfDay(), true, info.id, info.name}};
 }

@@ -1,6 +1,7 @@
 #include "CalendarModel.h"
 
 #include <QJsonObject>
+#include <QJsonArray>
 #include <QLocale>
 #include <algorithm>
 #include <utility>
@@ -46,6 +47,14 @@ std::optional<CalendarEvent> parseCalendarEvent(const QJsonObject &entry, const 
         event.start = timestamp(start, calendarZone);
         event.end = timestamp(end, calendarZone);
     }
+    event.canNotify = !event.allDay && !event.id.isEmpty() &&
+        !entry.value(QStringLiteral("attendeesOmitted")).toBool();
+    for (const auto &attendee : entry.value(QStringLiteral("attendees")).toArray()) {
+        const auto person = attendee.toObject();
+        if (person.value(QStringLiteral("self")).toBool() &&
+            person.value(QStringLiteral("responseStatus")).toString() == QStringLiteral("declined"))
+            event.canNotify = false;
+    }
     if (!event.start.isValid() || !event.end.isValid() || event.start >= event.end)
         return std::nullopt;
     return event;
@@ -80,9 +89,9 @@ QString calendarTimeRange(const CalendarEvent &event)
     if (event.allDay)
         return QStringLiteral("All day");
     const auto format = [](const QDateTime &time) {
-        return QLocale::c().toString(time.toLocalTime(), QStringLiteral("hh:mm AP")).left(5);
+        return QLocale::c().toString(time.toLocalTime(), QStringLiteral("h:mm AP"));
     };
-    return format(event.start) + QStringLiteral(" - ") + format(event.end);
+    return format(event.start) + QStringLiteral(" – ") + format(event.end);
 }
 
 CalendarModel::CalendarModel(QObject *parent) : QAbstractListModel(parent) {}
@@ -102,12 +111,33 @@ QVariant CalendarModel::data(const QModelIndex &index, int role) const
         return event.title;
     if (role == TimeRole)
         return calendarTimeRange(event);
+    if (role == CalendarRole)
+        return event.calendarName;
+    if (role == AllDayRole)
+        return event.allDay;
+    if (role == SectionRole)
+        return event.allDay ? QStringLiteral("All day") : QStringLiteral("Timed events");
+    if (role == StateRole)
+        return event.allDay ? 0 : event.end <= now_ ? -1 : event.start <= now_ ? 1 : 0;
     return {};
 }
 
 QHash<int, QByteArray> CalendarModel::roleNames() const
 {
-    return {{TitleRole, "eventTitle"}, {TimeRole, "eventTime"}};
+    return {{TitleRole, "eventTitle"}, {TimeRole, "eventTime"}, {CalendarRole, "eventCalendar"},
+            {StateRole, "eventState"}, {AllDayRole, "eventAllDay"}, {SectionRole, "eventSection"}};
+}
+
+void CalendarModel::setNow(const QDateTime &now)
+{
+    const auto previous = now_;
+    now_ = now;
+    for (int i = 0; i < events_.size(); ++i) {
+        const auto &event = events_.at(i);
+        if (!event.allDay && ((event.start <= now) != (event.start <= previous) ||
+                              (event.end <= now) != (event.end <= previous)))
+            emit dataChanged(index(i), index(i), {StateRole});
+    }
 }
 
 void CalendarModel::setEvents(CalendarEvents events)

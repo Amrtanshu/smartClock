@@ -15,13 +15,16 @@ class GoogleCalendarClient : public QObject {
 public:
     GoogleCalendarClient(QNetworkAccessManager &network, GoogleAuth &auth);
     bool busy() const { return busy_; }
+    void discover();
     void fetch(const QString &calendarId, QDate first, QDate endExclusive);
 
 signals:
+    void discovered(const QVector<CalendarInfo> &calendars);
     void fetched(const CalendarEvents &events);
     void failed(const QString &message);
 
 private:
+    void begin();
     void requestPage(const QByteArray &token);
     void retryOrFail(const QString &message, bool retryable);
     void finishFailure(const QString &message);
@@ -30,6 +33,8 @@ private:
     QNetworkAccessManager &network_;
     QTimer retryTimer_;
     bool busy_ = false;
+    bool discovering_ = false;
+    QVector<CalendarInfo> calendars_;
     bool waitingForToken_ = false;
     bool refreshedAfterUnauthorized_ = false;
     int retries_ = 0;

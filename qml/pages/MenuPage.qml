@@ -1,66 +1,42 @@
 import QtQuick 2.15
+import ".." as Chloe
 import "../components"
 
 Item {
     id: root
     objectName: "menuPage"
     signal homeRequested()
-    signal calendarRequested()
-    signal pomodoroRequested()
-    signal tasksRequested()
+    signal moduleRequested(string module)
 
-    Grid {
-        id: options
-        anchors.top: parent.top
+    PageHeader { id: header; width: parent.width; title: "Menu"; backText: "Home"; onBackRequested: root.homeRequested() }
+
+    GridView {
+        anchors.top: header.bottom
+        anchors.bottom: parent.bottom
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.bottom: homeButton.top
-        anchors.margins: 40
-        columns: 2
-
-        ChloeButton {
-            objectName: "calendarButton"
-            width: options.width / 2
-            height: options.height / 2
-            fontPixelSize: 50
-            text: "Calendar"
-            onClicked: root.calendarRequested()
+        anchors.margins: 22
+        cellWidth: Math.floor(width / 2)
+        cellHeight: 164
+        clip: true
+        model: [
+            { name: "Calendar", icon: "calendar", module: "calendar" },
+            { name: "Pomodoro", icon: "timer", module: "pomodoro" },
+            { name: "Tasks", icon: "tasks", module: "tasks" },
+            { name: "Alarms", icon: "alarm", module: "alarms" }
+        ]
+        delegate: Item {
+            width: GridView.view.cellWidth
+            height: GridView.view.cellHeight
+            ChloeButton {
+                anchors.fill: parent
+                anchors.margins: 8
+                text: modelData.name
+                glyph: modelData.icon
+                variant: "secondary"
+                fontPixelSize: 31
+                onClicked: root.moduleRequested(modelData.module)
+            }
         }
-
-        ChloeButton {
-            objectName: "pomodoroButton"
-            width: options.width / 2
-            height: options.height / 2
-            fontPixelSize: 50
-            text: "Pomodoro"
-            onClicked: root.pomodoroRequested()
-        }
-
-        ChloeButton {
-            width: options.width / 2
-            height: options.height / 2
-            fontPixelSize: 50
-            text: "Tasks"
-            onClicked: root.tasksRequested()
-        }
-
-        ChloeButton {
-            width: options.width / 2
-            height: options.height / 2
-            fontPixelSize: 50
-            text: "Alarms"
-            enabled: false
-        }
-    }
-
-    ChloeButton {
-        id: homeButton
-        objectName: "homeButton"
-        anchors.bottom: parent.bottom
-        width: parent.width
-        height: parent.height / 6
-        fontPixelSize: 50
-        text: "Home"
-        onClicked: root.homeRequested()
     }
 }

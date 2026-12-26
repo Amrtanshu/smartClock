@@ -25,6 +25,11 @@ public:
               CalendarSnapshots &days) const;
     bool replace(const QString &calendarId, const CalendarSnapshots &days);
 
+    QVector<CalendarInfo> calendars() const;
+    bool saveCalendar(const CalendarInfo &calendar);
+    bool movePrimaryCache(const QString &id);
+    bool claimNotification(const CalendarEvent &event);
+
 private:
     Database &database_;
 };

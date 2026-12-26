@@ -12,6 +12,17 @@ struct CalendarEvent {
     QDateTime start;
     QDateTime end;
     bool allDay = false;
+    QString calendarId;
+    QString calendarName;
+    bool canNotify = false;
+};
+
+struct CalendarInfo {
+    QString id;
+    QString name;
+    bool primary = false;
+    bool home = false;
+    bool notify = false;
 };
 
 using CalendarEvents = QVector<CalendarEvent>;

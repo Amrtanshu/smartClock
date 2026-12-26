@@ -4,6 +4,10 @@
 #include "infrastructure/storage/CalendarStore.h"
 #include "infrastructure/storage/Database.h"
 #include "services/CalendarService.h"
+#include "services/EventNotifications.h"
+#include "services/AlarmService.h"
+#include "infrastructure/storage/AlarmRepository.h"
+#include "infrastructure/hardware/BuzzerController.h"
 
 #include <QBuffer>
 #include <QFile>
@@ -33,6 +37,8 @@ private slots:
     void refreshReplacesOnlyRequestedDays();
     void failedCacheWriteRollsBack();
     void restartShowsCacheWithoutCredentials();
+    void discoversReadableCalendarsAndKeepsFailedCache();
+    void notificationsRespectEligibilityDeduplicationAndAlarmPriority();
 };
 
 namespace {
@@ -291,7 +297,7 @@ void CalendarTests::refreshReplacesOnlyRequestedDays()
         QSqlQuery migration(db.connection());
         QVERIFY(migration.exec("PRAGMA user_version"));
         QVERIFY(migration.next());
-        QCOMPARE(migration.value(0).toInt(), 2);
+        QCOMPARE(migration.value(0).toInt(), 4);
         migration.finish();
         CalendarStore store(db);
         QVERIFY(store.replace("calendar", CalendarStore::snapshot({event}, first, end, stamp)));
@@ -379,6 +385,113 @@ void CalendarTests::restartShowsCacheWithoutCredentials()
     QCOMPARE(service.currentTitle(), event.title);
     QCOMPARE(service.dayModel()->rowCount(), 1);
     QVERIFY(service.calendarStatus().contains("last synced"));
+}
+
+void CalendarTests::discoversReadableCalendarsAndKeepsFailedCache()
+{
+    QTemporaryDir folder;
+    QVERIFY(writeExpiredToken(folder.filePath("token.json")));
+    FixtureNetwork network;
+    network.responses.enqueue({200, R"({"access_token":"fixture-access","expires_in":3600})"});
+    network.responses.enqueue({200, R"({"nextPageToken":"next","items":[
+        {"id":"first","summaryOverride":"Work","summary":"Work default","primary":true,"accessRole":"owner"},
+        {"id":"busy-only","summary":"Busy","accessRole":"freeBusyReader"}]})"});
+    network.responses.enqueue({200, R"({"items":[{"id":"second","summary":"Family","accessRole":"reader"}]})"});
+    network.responses.enqueue({200, R"({"timeZone":"UTC","items":[]})"});
+    network.responses.enqueue({403, R"({"error":{"message":"Fixture access denied"}})"});
+    Database db;
+    QVERIFY(db.open(":memory:"));
+    CalendarStore store(db);
+    const auto today = QDate::currentDate();
+    const auto now = QDateTime::currentDateTimeUtc();
+    const CalendarEvent cached{"cached", "Family cached event", today.startOfDay(),
+                               today.addDays(1).startOfDay(), true};
+    QVERIFY(store.replace("second", CalendarStore::snapshot({cached}, today, today.addDays(1), now)));
+    GoogleAuth auth(network, folder.path());
+    GoogleCalendarClient client(network, auth);
+    CalendarService service;
+    service.start(client, &store, "primary", false);
+    QTRY_COMPARE(network.requests.size(), 5);
+    QTRY_VERIFY(!client.busy());
+    QCOMPARE(QUrlQuery(network.requests[2].url()).queryItemValue("pageToken"), QString("next"));
+    QCOMPARE(service.calendars().size(), 2);
+    service.chooseCalendar("second");
+    QCOMPARE(service.dayModel()->rowCount(), 1);
+    QCOMPARE(service.currentTitle(), QString());
+    service.setPreferences("second", true, false);
+    QCOMPARE(service.currentTitle(), cached.title);
+    const auto calendars = store.calendars();
+    QVERIFY(std::any_of(calendars.cbegin(), calendars.cend(), [](const CalendarInfo &info) {
+        return info.id == "first" && info.name == "Work" && info.notify;
+    }));
+    QVERIFY(std::any_of(calendars.cbegin(), calendars.cend(), [](const CalendarInfo &info) {
+        return info.id == "second" && info.home && !info.notify;
+    }));
+}
+
+void CalendarTests::notificationsRespectEligibilityDeduplicationAndAlarmPriority()
+{
+    const auto declined = parseCalendarEvent(json(R"({
+        "id":"declined","start":{"dateTime":"2026-12-25T09:00:00Z"},
+        "end":{"dateTime":"2026-12-25T10:00:00Z"},
+        "attendees":[{"self":true,"responseStatus":"declined"}]
+    })"), QTimeZone::utc());
+    QVERIFY(declined && !declined->canNotify);
+    QTemporaryDir dir;
+    const auto path = dir.filePath("notifications.sqlite3");
+    const auto now = QDateTime::currentDateTimeUtc();
+    const CalendarEvent first{"shared-id", "First", now.addSecs(-5), now.addSecs(500),
+                              false, "first", "Work", true};
+    auto second = first;
+    second.calendarId = "second";
+    auto expired = first;
+    expired.id = "expired";
+    expired.start = now.addSecs(-60);
+    auto allDay = first;
+    allDay.id = "all-day";
+    allDay.allDay = true;
+    {
+        Database db;
+        QVERIFY(db.open(path));
+        CalendarStore store(db);
+        AlarmRepository repo(db);
+        class Probe final : public BuzzerOutput {
+        public:
+            bool active = false;
+            void setActive(bool on) override { active = on; }
+        };
+        auto output = std::make_unique<Probe>();
+        const auto *probe = output.get();
+        BuzzerController buzzer(std::move(output));
+        AlarmService alarm(repo, buzzer, [now] { return now; }, {}, QTimeZone::utc());
+        QVERIFY(repo.save({0, 60, 0, true, now.date(), now.addSecs(-20).toMSecsSinceEpoch()}));
+        AlarmSnapshot fixture;
+        QVERIFY(repo.load(fixture));
+        QVERIFY(repo.record(fixture.alarms.first(), now.date(), now.addSecs(-5).toMSecsSinceEpoch()));
+        alarm.start();
+        QVERIFY(alarm.ringing());
+        QVERIFY(probe->active);
+        EventNotifications notifications(buzzer, alarm);
+        notifications.setStore(&store);
+        notifications.evaluate({first, second, expired, allDay}, now);
+        QCOMPARE(notifications.events().size(), 2);
+        QVERIFY(!notifications.visible());
+        buzzer.stopEvent();
+        QVERIFY(probe->active);
+        alarm.dismiss();
+        QVERIFY(notifications.visible());
+        QVERIFY(!probe->active);
+        notifications.dismiss();
+        notifications.evaluate({first, second}, now);
+        QVERIFY(!notifications.visible());
+    }
+    Database db;
+    QVERIFY(db.open(path));
+    CalendarStore store(db);
+    QVERIFY(!store.claimNotification(first));
+    QVERIFY(!store.claimNotification(second));
+    QVERIFY(store.claimNotification(expired));
+    QVERIFY(store.claimNotification(allDay));
 }
 
 QTEST_GUILESS_MAIN(CalendarTests)

@@ -2,10 +2,14 @@
     <qresource prefix="/qml">
         <file alias="Main.qml">../qml/Main.qml</file>
         <file alias="Theme.qml">../qml/Theme.qml</file>
+        <file alias="components/AlarmText.qml">../qml/components/AlarmText.qml</file>
+        <file alias="components/AlarmTimeWheel.qml">../qml/components/AlarmTimeWheel.qml</file>
         <file alias="components/ChloeButton.qml">../qml/components/ChloeButton.qml</file>
+        <file alias="components/LineIcon.qml">../qml/components/LineIcon.qml</file>
         <file alias="components/PageHeader.qml">../qml/components/PageHeader.qml</file>
         <file alias="components/TaskItem.qml">../qml/components/TaskItem.qml</file>
         <file alias="overlays/AlarmOverlay.qml">../qml/overlays/AlarmOverlay.qml</file>
+        <file alias="overlays/EventOverlay.qml">../qml/overlays/EventOverlay.qml</file>
         <file alias="pages/AlarmPage.qml">../qml/pages/AlarmPage.qml</file>
         <file alias="pages/CalendarPage.qml">../qml/pages/CalendarPage.qml</file>
         <file alias="pages/HomePage.qml">../qml/pages/HomePage.qml</file>

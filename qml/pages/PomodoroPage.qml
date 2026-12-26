@@ -13,34 +13,41 @@ Item {
     readonly property bool breakActive: mode === PomodoroService.Break ||
                                     mode === PomodoroService.ExtendedBreak
 
+    PageHeader {
+        id: header
+        width: parent.width
+        height: implicitHeight
+        title: "Pomodoro"
+        onBackRequested: root.homeRequested()
+    }
+
     Column {
-        anchors.fill: parent
+        anchors { top: header.bottom; left: parent.left; right: parent.right; topMargin: 8 }
 
         Text {
             objectName: "pomodoroCountdown"
             width: parent.width
-            height: root.height * 0.4
+            height: 174
             text: pomodoroService.countdown
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
             font.family: Chloe.Theme.thin
             font.weight: Font.Thin
-            font.pixelSize: 180
+            font.pixelSize: Chloe.Theme.timerSize
             color: Chloe.Theme.foreground
         }
 
         Text {
             width: parent.width
-            height: root.height * 0.2
-            text: (root.breakActive ? (root.mode === PomodoroService.ExtendedBreak ? "Extended Break" : "Break")
+            height: 44
+            text: (root.breakActive ? (root.mode === PomodoroService.ExtendedBreak ? "Long break" : "Break")
                                 : root.mode === PomodoroService.Ready ? "Ready"
-                                : root.mode === PomodoroService.Paused ? "Paused" : "Pomo")
-                  + " || Count - " + pomodoroService.completedSessions
+                                : root.mode === PomodoroService.Paused ? "Paused" : "Focus")
+                  + "  ·  " + pomodoroService.completedSessions + " completed"
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
-            font.family: Chloe.Theme.thin
-            font.weight: Font.Thin
-            font.pixelSize: 60
+            font.family: Chloe.Theme.medium
+            font.pixelSize: 24
             color: Chloe.Theme.foreground
         }
 
@@ -53,25 +60,21 @@ Item {
             elide: Text.ElideRight
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
-            font.family: Chloe.Theme.thin
-            font.weight: Font.Thin
-            font.pixelSize: 40
+            font.family: Chloe.Theme.medium
+            font.pixelSize: 23
             color: Chloe.Theme.foreground
         }
 
         Row {
-            width: parent.width
-            height: root.height * 0.2
+            width: parent.width - 40
+            anchors.horizontalCenter: parent.horizontalCenter
+            spacing: 10
+            height: 56
 
             ChloeButton {
-                width: parent.width / 4
-                height: parent.height
-                text: "Home"
-                onClicked: root.homeRequested()
-            }
-            ChloeButton {
                 objectName: "pomodoroPrimary"
-                width: parent.width / 4
+                width: (parent.width - 20) / 3
+                variant: "primary"
                 height: parent.height
                 text: root.breakActive ? "Stop" : root.mode === PomodoroService.Focus ? "Pause"
                                     : root.mode === PomodoroService.Paused ? "Resume" : "Start"
@@ -87,7 +90,8 @@ Item {
                 }
             }
             ChloeButton {
-                width: parent.width / 4
+                width: (parent.width - 20) / 3
+                variant: "secondary"
                 height: parent.height
                 text: root.breakActive ? "Skip" : "Reset"
                 onClicked: {
@@ -98,7 +102,8 @@ Item {
                 }
             }
             ChloeButton {
-                width: parent.width / 4
+                width: (parent.width - 20) / 3
+                variant: "secondary"
                 height: parent.height
                 text: root.breakActive ? "Extend" : root.mode === PomodoroService.Ready ? "Settings" : "Break"
                 onClicked: {

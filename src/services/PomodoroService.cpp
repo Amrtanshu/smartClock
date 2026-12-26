@@ -39,6 +39,11 @@ qint64 PomodoroService::now() const
     return elapsedOverride_ ? elapsedOverride_() : elapsed_.elapsed();
 }
 
+qreal PomodoroService::progress() const
+{
+    return mode_ == Ready ? 0 : qBound<qreal>(0, 1.0 - displayedSeconds_ * 1000.0 / phaseDuration_, 1);
+}
+
 QString PomodoroService::countdown() const
 {
     return QStringLiteral("%1:%2:%3").arg(displayedSeconds_ / 3600)
@@ -101,6 +106,7 @@ void PomodoroService::extendBreak()
     const auto extended = qMin(deadline_, std::numeric_limits<qint64>::max() - extension) + extension;
     const bool modeChanged = mode_ != ExtendedBreak;
     mode_ = ExtendedBreak;
+    phaseDuration_ += extended - deadline_;
     deadline_ = extended;
     publishCountdown(deadline_ - time);
     if (modeChanged)
@@ -143,7 +149,10 @@ void PomodoroService::update()
 void PomodoroService::transition(Mode mode, qint64 remaining)
 {
     const bool modeChanged = mode_ != mode;
+    const bool continuing = mode_ == Paused && mode == Focus && remaining == pausedRemaining_;
     mode_ = mode;
+    if (running() && !continuing)
+        phaseDuration_ = qMax<qint64>(1, remaining);
     if (mode == Paused)
         pausedRemaining_ = remaining;
 

@@ -1,6 +1,8 @@
 import QtQuick 2.15
 import QtQuick.Window 2.15
+import QtQuick.Controls 2.15
 import "pages"
+import "overlays"
 
 Window {
     id: window
@@ -23,6 +25,7 @@ Window {
         id: page
         anchors.fill: parent
         sourceComponent: home
+        enabled: !alarmService.ringing && !eventNotifications.visible
     }
 
     Component {
@@ -34,26 +37,28 @@ Window {
         id: menu
         MenuPage {
             onHomeRequested: page.sourceComponent = home
-            onPomodoroRequested: page.sourceComponent = pomodoro
-            onTasksRequested: {
-                taskService.open()
-                page.sourceComponent = tasks
-            }
-            onCalendarRequested: {
-                calendarService.today()
-                page.sourceComponent = calendar
+            onModuleRequested: function(module) {
+                switch (module) {
+                case "calendar": page.sourceComponent = calendar; break
+                case "pomodoro": page.sourceComponent = pomodoro; break
+                case "alarms": page.sourceComponent = alarms; break
+                case "tasks":
+                    taskService.open()
+                    page.sourceComponent = tasks
+                    break
+                }
             }
         }
     }
 
     Component {
         id: calendar
-        CalendarPage { onHomeRequested: page.sourceComponent = home }
+        CalendarPage { onHomeRequested: page.sourceComponent = menu }
     }
     Component {
         id: pomodoro
         PomodoroPage {
-            onHomeRequested: page.sourceComponent = home
+            onHomeRequested: page.sourceComponent = menu
             onSettingsRequested: page.sourceComponent = pomodoroSettings
         }
     }
@@ -65,5 +70,21 @@ Window {
     Component {
         id: tasks
         TasksPage { onCloseRequested: page.sourceComponent = menu }
+    }
+    Component {
+        id: alarms
+        AlarmPage { onCloseRequested: page.sourceComponent = menu }
+    }
+
+    EventOverlay {
+        parent: Overlay.overlay
+        anchors.fill: parent
+        z: 100
+    }
+
+    AlarmOverlay {
+        parent: Overlay.overlay
+        anchors.fill: parent
+        z: 101
     }
 }

@@ -7,82 +7,109 @@ Item {
     objectName: "homePage"
     signal menuRequested()
 
-    Column {
-        anchors.fill: parent
-
-        Item {
-            width: parent.width
-            height: root.height * 4 / 11
-
-            Text {
-                objectName: "clockTime"
-                width: parent.width * 0.75
-                height: parent.height
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
-                text: clockService.time
-                color: Chloe.Theme.foreground
-                font.family: Chloe.Theme.thin
-                font.weight: Font.Thin
-                font.pixelSize: 200
-            }
-
-            Text {
-                x: parent.width * 0.75
-                width: parent.width * 0.25
-                height: parent.height
-                verticalAlignment: Text.AlignVCenter
-                text: clockService.period
-                color: Chloe.Theme.foreground
-                font.family: Chloe.Theme.medium
-                font.weight: Font.Medium
-                font.pixelSize: 100
-            }
-        }
+    Row {
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: parent.top
+        anchors.topMargin: 8
+        spacing: 16
 
         Text {
-            width: parent.width
-            height: root.height * 3 / 11
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-            text: clockService.date
-            color: Chloe.Theme.foreground
+            id: clockDigits
+            objectName: "clockTime"
+            text: clockService.time
             font.family: Chloe.Theme.thin
-            font.weight: Font.Thin
-            font.pixelSize: 60
+            font.weight: Chloe.Theme.displayWeight
+            font.pixelSize: Chloe.Theme.clockSize
+            color: Chloe.Theme.foreground
         }
+        Text {
+            anchors.baseline: clockDigits.baseline
+            text: clockService.period
+            font.family: Chloe.Theme.medium
+            font.weight: Chloe.Theme.textWeight
+            font.pixelSize: 60
+            color: Chloe.Theme.foreground
+        }
+    }
 
-        Grid {
-            width: parent.width
-            height: root.height * 2 / 11
-            columns: 3
+    Text {
+        y: 231
+        width: parent.width
+        text: clockService.date
+        horizontalAlignment: Text.AlignHCenter
+        color: Chloe.Theme.secondaryText
+        font.family: Chloe.Theme.medium
+        font.pixelSize: 29
+    }
 
-            Repeater {
-                model: ["Ongoing:", calendarService.currentTitle, calendarService.currentTime,
-                        "Upcoming:", calendarService.upcomingTitle, calendarService.upcomingTime]
-
+    Column {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.margins: 26
+        y: 291
+        spacing: 4
+        Repeater {
+            model: [
+                { name: "NOW", title: calendarService.currentTitle, time: calendarService.currentTime },
+                { name: "NEXT", title: calendarService.upcomingTitle, time: calendarService.upcomingTime }
+            ]
+            Item {
+                width: parent.width
+                height: 54
+                visible: modelData.title.length > 0
                 Text {
-                    width: root.width / 3
-                    height: 40
-                    text: modelData
+                    y: 6
+                    width: 75
+                    text: modelData.name
+                    color: Chloe.Theme.secondaryText
+                    font.family: Chloe.Theme.medium
+                    font.pixelSize: Chloe.Theme.smallSize
+                }
+                Text {
+                    x: 76
+                    width: parent.width - x
+                    text: modelData.title
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
                     color: Chloe.Theme.foreground
-                    font.family: Chloe.Theme.thin
-                    font.weight: Font.Thin
-                    font.pixelSize: 40
+                    font.family: Chloe.Theme.medium
+                    font.pixelSize: 24
+                }
+                Text {
+                    x: 76; y: 29
+                    text: modelData.time
+                    color: Chloe.Theme.secondaryText
+                    font.family: Chloe.Theme.medium
+                    font.pixelSize: Chloe.Theme.smallSize
                 }
             }
         }
+    }
 
-        ChloeButton {
-            objectName: "menuButton"
-            width: parent.width
-            height: root.height * 2 / 11
-            text: "Menu"
-            onClicked: root.menuRequested()
+    Row {
+        anchors.left: parent.left
+        anchors.leftMargin: 26
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 19
+        spacing: 7
+        visible: alarmService.nextAlarm.length > 0
+        LineIcon { glyph: "alarm"; width: 19; height: 19; ink: Chloe.Theme.secondaryText }
+        Text {
+            text: alarmService.nextAlarm
+            color: Chloe.Theme.secondaryText
+            font.family: Chloe.Theme.medium
+            font.pixelSize: Chloe.Theme.smallSize
         }
+    }
+
+    ChloeButton {
+        objectName: "menuButton"
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 9
+        width: 134
+        text: "Menu"
+        glyph: "menu"
+        onClicked: root.menuRequested()
     }
 }

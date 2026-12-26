@@ -33,7 +33,7 @@ bool CalendarStore::load(const QString &calendarId, QDate first, QDate endExclus
     query.setForwardOnly(true);
     if (!query.prepare(QStringLiteral(R"(
         SELECT s.day, s.synced_at_ms, e.position, e.event_id, e.title, e.start_ms,
-               e.end_ms, e.all_day, e.zone
+               e.end_ms, e.all_day, e.zone, e.notify_eligible
         FROM calendar_sync s
         LEFT JOIN calendar_events e ON e.calendar_id = s.calendar_id AND e.day = s.day
         WHERE s.calendar_id = ? AND s.day >= ? AND s.day < ?
@@ -59,7 +59,7 @@ bool CalendarStore::load(const QString &calendarId, QDate first, QDate endExclus
         day.events.append({query.value(3).toString(), query.value(4).toString(),
                            QDateTime::fromMSecsSinceEpoch(query.value(5).toLongLong(), zone),
                            QDateTime::fromMSecsSinceEpoch(query.value(6).toLongLong(), zone),
-                           allDay});
+                           allDay, calendarId, {}, query.value(9).toBool()});
     }
     if (query.lastError().isValid())
         return false;
@@ -80,7 +80,7 @@ bool CalendarStore::replace(const QString &calendarId, const CalendarSnapshots &
         QSqlQuery insert(connection);
         if (!remove.prepare(QStringLiteral("DELETE FROM calendar_sync WHERE calendar_id = ? AND day = ?")) ||
             !sync.prepare(QStringLiteral("INSERT INTO calendar_sync VALUES (?, ?, ?)")) ||
-            !insert.prepare(QStringLiteral("INSERT INTO calendar_events VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")))
+            !insert.prepare(QStringLiteral("INSERT INTO calendar_events VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")))
             return false;
 
         for (auto day = days.cbegin(); day != days.cend(); ++day) {
@@ -106,6 +106,7 @@ bool CalendarStore::replace(const QString &calendarId, const CalendarSnapshots &
                 insert.bindValue(7, event.allDay);
                 insert.bindValue(8, QString::fromLatin1(event.allDay ? event.start.timeZone().id()
                                                                    : QByteArray("UTC")));
+                insert.bindValue(9, event.canNotify);
                 if (!insert.exec())
                     return false;
             }
@@ -117,4 +118,95 @@ bool CalendarStore::replace(const QString &calendarId, const CalendarSnapshots &
         return true;
     connection.rollback();
     return false;
+}
+
+QVector<CalendarInfo> CalendarStore::calendars() const
+{
+    QVector<CalendarInfo> result;
+    if (!database_.isOpen())
+        return result;
+    QSqlQuery query(database_.connection());
+    if (!query.exec("SELECT id,name,is_primary,show_home,notify FROM calendars ORDER BY name,id"))
+        return result;
+    while (query.next()) {
+        result.append({query.value(0).toString(), query.value(1).toString(), query.value(2).toBool(),
+                       query.value(3).toBool(), query.value(4).toBool()});
+    }
+    return result;
+}
+
+bool CalendarStore::saveCalendar(const CalendarInfo &calendar)
+{
+    if (!database_.isOpen())
+        return false;
+    QSqlQuery query(database_.connection());
+    if (!query.prepare("INSERT INTO calendars VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET "
+                       "name=excluded.name,is_primary=excluded.is_primary,show_home=excluded.show_home,notify=excluded.notify"))
+        return false;
+    query.addBindValue(calendar.id);
+    query.addBindValue(calendar.name);
+    query.addBindValue(calendar.primary);
+    query.addBindValue(calendar.home);
+    query.addBindValue(calendar.notify);
+    return query.exec();
+}
+
+bool CalendarStore::movePrimaryCache(const QString &id)
+{
+    if (!database_.isOpen())
+        return false;
+    auto db = database_.connection();
+    if (!db.transaction())
+        return false;
+    const auto migrate = [&] {
+        QSqlQuery query(db);
+        if (!query.prepare("SELECT s.day FROM calendar_sync s WHERE s.calendar_id='primary' "
+                           "AND NOT EXISTS(SELECT 1 FROM calendar_sync d WHERE d.calendar_id=? AND d.day=s.day)"))
+            return false;
+        query.addBindValue(id);
+        if (!query.exec())
+            return false;
+        QStringList days;
+        while (query.next())
+            days.append(query.value(0).toString());
+        if (query.lastError().isValid())
+            return false;
+        for (const auto &day : days) {
+            if (!query.prepare("INSERT INTO calendar_sync SELECT ?,day,synced_at_ms FROM calendar_sync "
+                               "WHERE calendar_id='primary' AND day=?"))
+                return false;
+            query.addBindValue(id);
+            query.addBindValue(day);
+            if (!query.exec() || !query.prepare("INSERT INTO calendar_events "
+                   "SELECT ?,day,position,event_id,title,start_ms,end_ms,all_day,zone,notify_eligible "
+                   "FROM calendar_events WHERE calendar_id='primary' AND day=?"))
+                return false;
+            query.addBindValue(id);
+            query.addBindValue(day);
+            if (!query.exec())
+                return false;
+        }
+        // Keep the old rows for rollback, and carry forward any preview notifications.
+        if (!query.prepare("INSERT OR IGNORE INTO calendar_notified "
+                           "SELECT ?,event_id FROM calendar_notified WHERE calendar_id='primary'"))
+            return false;
+        query.addBindValue(id);
+        return query.exec();
+    };
+    if (migrate() && db.commit())
+        return true;
+    db.rollback();
+    return false;
+}
+
+bool CalendarStore::claimNotification(const CalendarEvent &event)
+{
+    if (!database_.isOpen() || event.id.isEmpty() || event.calendarId.isEmpty())
+        return false;
+    QSqlQuery query(database_.connection());
+    if (!query.prepare("INSERT OR IGNORE INTO calendar_notified VALUES (?,?)"))
+        return false;
+    query.addBindValue(event.calendarId);
+    query.addBindValue(event.id);
+    return query.exec() && query.numRowsAffected() == 1;
 }

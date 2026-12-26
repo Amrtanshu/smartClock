@@ -1,4 +1,5 @@
 import QtQuick 2.15
+import QtQuick.Controls 2.15
 import ".." as Chloe
 import "../components"
 
@@ -7,10 +8,21 @@ Item {
     objectName: "tasksPage"
     signal closeRequested()
 
+    PageHeader {
+        id: header
+        width: parent.width
+        height: implicitHeight
+        title: "Tasks"
+        backText: "Close"
+        onBackRequested: {
+            if (taskService.save())
+                root.closeRequested()
+        }
+    }
+
     component ScreenText: Text {
         color: Chloe.Theme.foreground
-        font.family: Chloe.Theme.thin
-        font.weight: Font.Thin
+        font.family: Chloe.Theme.medium
         textFormat: Text.PlainText
         elide: Text.ElideRight
     }
@@ -18,17 +30,25 @@ Item {
     ListView {
         id: navigation
         anchors.left: parent.left
-        anchors.top: parent.top
+        anchors.top: header.bottom
         anchors.bottom: footer.top
         width: Math.round(root.width * 0.27)
         clip: true
         model: taskService.lists
+        ScrollBar.vertical: ScrollBar {}
 
         delegate: Rectangle {
             id: listRow
             width: navigation.width
             height: 58
-            color: taskService.selectedListId === listId ? Chloe.Theme.pressed : "transparent"
+            color: taskService.selectedListId === listId ? Chloe.Theme.surface : "transparent"
+
+            Rectangle {
+                width: 3; height: parent.height - 12
+                anchors.verticalCenter: parent.verticalCenter
+                color: Chloe.Theme.accent
+                visible: taskService.selectedListId === listId
+            }
 
             ScreenText {
                 anchors.left: parent.left
@@ -36,7 +56,9 @@ Item {
                 anchors.right: count.left
                 anchors.rightMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
-                font.pixelSize: 25
+                font.pixelSize: 18
+                wrapMode: Text.Wrap
+                maximumLineCount: 2
                 text: listTitle
             }
 
@@ -45,7 +67,8 @@ Item {
                 anchors.right: parent.right
                 anchors.rightMargin: 12
                 anchors.verticalCenter: parent.verticalCenter
-                font.pixelSize: 22
+                font.pixelSize: 16
+                color: Chloe.Theme.secondaryText
                 text: incompleteCount
             }
 
@@ -63,7 +86,7 @@ Item {
 
     Rectangle {
         anchors.left: navigation.right
-        anchors.top: parent.top
+        anchors.top: header.bottom
         anchors.bottom: footer.top
         width: 1
         color: Chloe.Theme.pressed
@@ -75,18 +98,18 @@ Item {
         anchors.leftMargin: 12
         anchors.right: parent.right
         anchors.rightMargin: 12
-        anchors.top: parent.top
+        anchors.top: header.bottom
         anchors.topMargin: 8
 
         ScreenText {
             width: parent.width
-            font.pixelSize: 34
+            font.pixelSize: 24
             text: taskService.selectedListTitle || "Tasks"
         }
 
         ScreenText {
             width: parent.width
-            font.pixelSize: 21
+            font.pixelSize: 16
             text: taskService.status + " · " + taskService.pendingCount + " pending"
         }
 
@@ -95,7 +118,8 @@ Item {
             visible: text.length > 0
             wrapMode: Text.WordWrap
             maximumLineCount: 2
-            font.pixelSize: 20
+            font.pixelSize: 16
+            color: Chloe.Theme.error
             text: taskService.error
         }
 
@@ -103,6 +127,9 @@ Item {
             width: parent.width
             visible: text.length > 0
             font.pixelSize: 21
+            wrapMode: Text.Wrap
+            maximumLineCount: 2
+            color: Chloe.Theme.warning
             text: taskService.conflict
         }
 
@@ -115,6 +142,7 @@ Item {
                 width: parent.width / 2
                 height: parent.height
                 text: "Use Google"
+                variant: "secondary"
                 fontPixelSize: 22
                 onClicked: taskService.resolveConflict(false)
             }
@@ -123,6 +151,7 @@ Item {
                 width: parent.width / 2
                 height: parent.height
                 text: "Keep mine"
+                variant: "secondary"
                 fontPixelSize: 22
                 visible: taskService.canKeepLocal
                 onClicked: taskService.resolveConflict(true)
@@ -141,9 +170,10 @@ Item {
         anchors.bottom: footer.top
         clip: true
         model: taskService.tasks
+        ScrollBar.vertical: ScrollBar {}
 
         delegate: TaskItem {
-            width: taskRows.width
+            width: taskRows.width - 10
             title: taskTitle
             due: dueText
             completed: isComplete
@@ -167,34 +197,31 @@ Item {
     Row {
         id: footer
         anchors.bottom: parent.bottom
-        width: parent.width
-        height: 62
+        height: 58
+        spacing: 8
+        x: 10
+        width: parent.width - 20
 
         ChloeButton {
-            width: parent.width / 4
-            height: parent.height
-            text: "Close"
-            onClicked: {
-                if (taskService.save())
-                    root.closeRequested()
-            }
-        }
-        ChloeButton {
-            width: parent.width / 4
-            height: parent.height
+            width: (parent.width - 40) / 3
+            height: 50
             text: "Save"
+            variant: "primary"
             onClicked: taskService.save()
         }
         ChloeButton {
-            width: parent.width / 4
-            height: parent.height
+            width: (parent.width - 40) / 3
+            height: 50
             text: "Refresh"
+            glyph: "refresh"
+            variant: "secondary"
             onClicked: taskService.refresh()
         }
         ChloeButton {
-            width: parent.width / 4
-            height: parent.height
-            text: "Undo"
+            width: (parent.width - 40) / 3
+            height: 50
+            text: "Undo delete"
+            variant: "secondary"
             visible: taskService.undoAvailable
             onClicked: taskService.undoDeletion()
         }

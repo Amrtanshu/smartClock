@@ -69,7 +69,11 @@ int Application::run()
                                                QStringLiteral("Owned by Chloe"));
     tasksClient_ = std::make_unique<GoogleTasksClient>(network_, *auth_);
     taskService_ = std::make_unique<TaskService>(taskRepository_, *tasksClient_);
+    alarmService_ = std::make_unique<AlarmService>(alarmRepository_, *buzzer_);
+    eventNotifications_ = std::make_unique<EventNotifications>(*buzzer_, *alarmService_);
     auto *context = engine_.rootContext();
+    context->setContextProperty(QStringLiteral("eventNotifications"), eventNotifications_.get());
+    context->setContextProperty(QStringLiteral("alarmService"), alarmService_.get());
     context->setContextProperty(QStringLiteral("taskService"), taskService_.get());
     context->setContextProperty(QStringLiteral("settingsService"), settings_.get());
     context->setContextProperty(QStringLiteral("pomodoroService"), pomodoro_.get());
@@ -91,7 +95,9 @@ int Application::run()
             database_.open(dataDir + QStringLiteral("/chloe.sqlite3")))
             store = &calendarStore_;
     }
+    alarmService_->start();
     calendar_.start(*calendarClient_, store, calendarId, demo);
+    eventNotifications_->start(calendar_, demo ? nullptr : store);
     taskService_->start();
     return app_.exec();
 }

@@ -9,6 +9,14 @@ Item {
     signal finished()
     property bool saveFailed: false
 
+    PageHeader {
+        id: header
+        width: parent.width
+        height: implicitHeight
+        title: "Pomodoro settings"
+        onBackRequested: root.finished()
+    }
+
     component DurationRow: Row {
         id: row
         property string label
@@ -17,19 +25,28 @@ Item {
         property alias maximum: slider.to
 
         Text {
-            width: row.width * 0.32
+            width: row.width * 0.25
             height: row.height
             text: row.label
             verticalAlignment: Text.AlignVCenter
             font.family: Chloe.Theme.thin
             font.weight: Font.Thin
-            font.pixelSize: 40
+            font.pixelSize: 23
             color: Chloe.Theme.foreground
+        }
+
+        ChloeButton {
+            width: 53
+            anchors.verticalCenter: parent.verticalCenter
+            glyph: "minus"
+            accessibleName: "Decrease " + row.label
+            enabled: slider.value > slider.from
+            onClicked: slider.decrease()
         }
 
         Slider {
             id: slider
-            width: row.width * 0.54
+            width: row.width - 106 - row.width * 0.43
             height: row.height
             stepSize: 1
             snapMode: Slider.SnapAlways
@@ -58,10 +75,19 @@ Item {
             }
         }
 
+        ChloeButton {
+            width: 53
+            anchors.verticalCenter: parent.verticalCenter
+            glyph: "plus"
+            accessibleName: "Increase " + row.label
+            enabled: slider.value < slider.to
+            onClicked: slider.increase()
+        }
+
         Text {
-            width: row.width * 0.14
+            width: row.width * 0.18
             height: row.height
-            text: slider.value.toFixed(0)
+            text: slider.value.toFixed(0) + " min"
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
             font.family: Chloe.Theme.thin
@@ -72,11 +98,11 @@ Item {
     }
 
     Column {
-        anchors.fill: parent
+        anchors { top: header.bottom; bottom: parent.bottom; left: parent.left; right: parent.right }
 
         Item {
             width: parent.width
-            height: root.height * 0.8
+            height: parent.height - 76
 
             Column {
                 anchors.fill: parent
@@ -86,7 +112,7 @@ Item {
                     id: focus
                     width: parent.width
                     height: parent.height / 3
-                    label: "Duration"
+                    label: "Focus"
                     minimum: 5
                     maximum: 90
                     value: settingsService.focusMinutes
@@ -104,7 +130,7 @@ Item {
                     id: extension
                     width: parent.width
                     height: parent.height / 3
-                    label: "Long Break"
+                    label: "Long break"
                     minimum: 5
                     maximum: 60
                     value: settingsService.extensionMinutes
@@ -124,12 +150,13 @@ Item {
 
         Row {
             width: parent.width
-            height: root.height * 0.2
+            height: 58
 
             ChloeButton {
                 width: parent.width / 2
                 height: parent.height
                 text: "Save"
+                variant: "primary"
                 onClicked: {
                     if (settingsService.savePomodoro(focus.value, normalBreak.value, extension.value))
                         root.finished()
@@ -141,6 +168,7 @@ Item {
                 width: parent.width / 2
                 height: parent.height
                 text: "Cancel"
+                variant: "secondary"
                 onClicked: root.finished()
             }
         }
