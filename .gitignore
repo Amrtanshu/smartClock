@@ -1,10 +1,26 @@
-v1/token.json
-v1/credentials.json
-
+# Build and local tooling
 /build/
 /build-*/
 /cmake-build-*/
+__pycache__/
+*.py[cod]
 
-# Local Google authorization files
+# Local OAuth and runtime settings
 credentials.json
 token.json
+client_secret*.json
+calendar.json
+pomodoro.json
+
+# SQLite data and journal sidecars
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+
+# Runtime state and logs
+/runtime/
+/.runtime/
+*.log

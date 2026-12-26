@@ -1,8 +1,6 @@
 # smartClock
 
-## Chloe C++ migration
-
-Chloe's C++17 and Qt Quick 5 home screen shows local time, date, and Google Calendar events. Open Menu → Calendar to browse days.
+Chloe is a native C++17 and Qt Quick 5.15 desk assistant for Linux. It provides a clock, Google Calendar, interactive Google Tasks, and Pomodoro, with local SQLite storage. The Raspberry Pi build runs directly on EGLFS/KMS.
 
 With a C++17 compiler, CMake 3.16 or later, and the Qt 5.15 Quick development and QML runtime modules installed:
 
@@ -28,7 +26,7 @@ instructions. The production guide records the verified DSI and touch rotation.
 
 ## Google Calendar
 
-The clock starts with or without Calendar. For a credential-free demo, run `./build/chloe --mock-calendar`. Run `ctest --test-dir build --output-on-failure` for the calendar tests. Qt Network, Qt SQL and its SQLite driver (`libqt5sql5-sqlite` on Ubuntu/Debian) are required. Qt Test is required when building with `BUILD_TESTING=ON` (the default).
+The clock starts with or without Calendar. For a credential-free demo, run `./build/chloe --mock-calendar`. Run `ctest --test-dir build --output-on-failure` for the automated tests. Qt Network, Qt SQL and its SQLite driver (`libqt5sql5-sqlite` on Ubuntu/Debian) are required. Qt Test is required when building with `BUILD_TESTING=ON` (the default).
 
 Create an owner-only directory outside the checkout and copy the template:
 
@@ -77,7 +75,7 @@ Chloe stores calendar events and per-day synchronization timestamps in `chloe.sq
 
 The rolling sync covers the previous seven local dates, today, and the next 30 dates. Dates outside that window are fetched when browsed and retained on disk. Chloe loads cached data before starting network sync. It replaces exactly the refreshed days in one transaction after the entire Google response has arrived, including days that now have no events. The Calendar screen shows the selected day's last successful sync and marks cached data as stale until refreshed this session, after a sync failure, or when the last refresh is at least 15 minutes old. Timed events use the device time zone. All-day rows retain Google's civil date.
 
-The cache is scoped to the configured calendar ID. Use a distinct, explicit ID per calendar if changing Google accounts on the same machine. The `primary` alias uses one cache on that machine. Demo mode does not read or write the database.
+The cache is scoped to the configured calendar ID. Use a distinct, explicit ID per calendar if changing Google accounts on the same machine. The `primary` alias uses one cache on that machine. `--mock-calendar` uses demo events for Calendar while Tasks continues to use its normal local database.
 
 ## Pomodoro
 
@@ -95,6 +93,6 @@ Every edit is stored in SQLite as a local projection over the last-known Google 
 
 For conflicts, **Use Google** discards the local changes to that task. **Keep mine** makes the latest local intent a new draft against Google’s current version. Changes to a task that was deleted remotely can be discarded, since Chloe does not recreate tasks. A version check is made immediately before each write and an `If-Match` header is sent when an ETag is available. If a server does not enforce that header, a change between the version check and the write can still race.
 
-## Legacy Python/Kivy app
+## Release baseline
 
-The previous app and its assets are archived in [v1/](v1/). The legacy code and service assume the original checkout layout, so running the archived app requires adjusting those paths.
+The `v1.0-cpp` tag identifies the exact first production C++ build. It also preserves the legacy source in Git history. The separate Python installation on Chloe remains available as a deployment fallback.

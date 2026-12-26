@@ -1,8 +1,10 @@
 # Raspberry Pi production deployment
 
-The production checkout is `~/dev/smartClock-cpp` on
-`development/chloe_v1_cpp_migration`. The original Python fallback remains in
-`~/dev/smartClock`. Run these commands over SSH as the account that owns Chloe.
+The production checkout is `~/dev/smartClock-cpp`. Use
+`production/chloe_v1_cpp` for future Chloe 1.0 deployments. The `v1.0-cpp` tag
+identifies the original verified production build. The separate Python fallback
+remains in `~/dev/smartClock`. Run these commands over SSH as the account that
+owns Chloe.
 
 ## Build
 
