@@ -11,15 +11,15 @@ Item {
         id: clock
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: parent.top
-        anchors.topMargin: 19
-        spacing: 16
+        anchors.topMargin: -28
+        spacing: 12
 
         Text {
             id: clockDigits
             objectName: "clockTime"
             text: clockService.time
-            font.family: Chloe.Theme.thin
-            font.weight: Chloe.Theme.displayWeight
+            font.family: Chloe.Theme.medium
+            font.weight: Chloe.Theme.textWeight
             font.pixelSize: Chloe.Theme.clockSize
             color: Chloe.Theme.foreground
         }
@@ -36,39 +36,43 @@ Item {
     Text {
         id: date
         anchors.top: clock.bottom
-        anchors.topMargin: -8
+        anchors.topMargin: -60
         width: parent.width
         text: clockService.date
         horizontalAlignment: Text.AlignHCenter
-        color: Chloe.Theme.secondaryText
+        color: Chloe.Theme.foreground
         font.family: Chloe.Theme.medium
-        font.pixelSize: 37
+        font.pixelSize: 46
     }
 
     Item {
-        anchors { left: parent.left; right: parent.right; top: date.bottom; margins: Chloe.Theme.margin }
-        height: 70
+        anchors {
+            left: parent.left
+            right: parent.right
+            top: date.bottom
+            bottom: menu.top
+            leftMargin: Chloe.Theme.margin
+            rightMargin: Chloe.Theme.margin
+        }
         Repeater {
             model: [
                 { name: "NOW", title: calendarService.currentTitle, time: calendarService.currentTime },
                 { name: "NEXT", title: calendarService.upcomingTitle, time: calendarService.upcomingTime }
             ]
-            Item {
+            Column {
                 x: index * (parent.width + 12) / 2
                 width: (parent.width - 12) / 2
-                height: 70
+                anchors.verticalCenter: parent.verticalCenter
                 visible: modelData.title.length > 0
                 Text {
-                    y: 0
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
                     text: modelData.name
                     color: Chloe.Theme.secondaryText
                     font.family: Chloe.Theme.medium
-                    font.pixelSize: Chloe.Theme.smallSize
+                    font.pixelSize: 20
                 }
                 Text {
-                    y: 18
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
                     text: modelData.title
@@ -76,16 +80,16 @@ Item {
                     elide: Text.ElideRight
                     color: Chloe.Theme.foreground
                     font.family: Chloe.Theme.medium
-                    font.pixelSize: 22
+                    font.pixelSize: 29
                 }
                 Text {
-                    y: 46
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
                     text: modelData.time
+                    elide: Text.ElideRight
                     color: Chloe.Theme.secondaryText
                     font.family: Chloe.Theme.medium
-                    font.pixelSize: Chloe.Theme.smallSize
+                    font.pixelSize: 20
                 }
             }
         }
@@ -108,6 +112,7 @@ Item {
     }
 
     ChloeButton {
+        id: menu
         objectName: "menuButton"
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
