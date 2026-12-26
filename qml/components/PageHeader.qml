@@ -6,7 +6,6 @@ Item {
     property string title
     property string backText: "Back"
     property string actionText
-    property string actionIcon
     property Component headingContent
     signal backRequested()
     signal actionRequested()
@@ -54,12 +53,11 @@ Item {
         anchors.rightMargin: 8
         anchors.verticalCenter: parent.verticalCenter
         height: root.height - 4
-        fontPixelSize: 16
+        fontPixelSize: back.fontPixelSize
         width: visible ? implicitWidth : back.width
         visible: root.actionText.length > 0
         text: root.actionText
-        glyph: root.actionIcon
-        variant: "primary"
+        variant: "ghost"
         onClicked: root.actionRequested()
     }
 

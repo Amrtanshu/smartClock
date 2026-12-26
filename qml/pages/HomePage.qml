@@ -7,19 +7,25 @@ Item {
     objectName: "homePage"
     signal menuRequested()
 
+    FontLoader { id: clockFont; source: "qrc:/fonts/RobotoCondensed-Regular.ttf" }
+
     Row {
         id: clock
         anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: parent.top
-        anchors.topMargin: -28
+        // Align the visible glyphs, since the font's line box includes extra whitespace.
+        y: 16 - scale * (clockDigits.baselineOffset + clockInk.tightBoundingRect.y)
+        scale: Math.min(1, (root.width - 2 * Chloe.Theme.margin) / Math.max(1, implicitWidth))
+        readonly property real inkBottom: y + scale * (clockDigits.baselineOffset +
+                                                       clockInk.tightBoundingRect.y + clockInk.tightBoundingRect.height)
+        transformOrigin: Item.Top
         spacing: 12
 
         Text {
             id: clockDigits
             objectName: "clockTime"
             text: clockService.time
-            font.family: Chloe.Theme.medium
-            font.weight: Chloe.Theme.textWeight
+            font.family: clockFont.name
+            font.weight: Font.Normal
             font.pixelSize: Chloe.Theme.clockSize
             color: Chloe.Theme.foreground
         }
@@ -33,44 +39,68 @@ Item {
         }
     }
 
+    TextMetrics {
+        id: clockInk
+        font: clockDigits.font
+        text: clockDigits.text
+    }
+
+    TextMetrics {
+        id: dateInk
+        font: date.font
+        text: date.text
+    }
+
     Text {
         id: date
-        anchors.top: clock.bottom
-        anchors.topMargin: -60
+        y: (clock.inkBottom + calendar.y + eventLabelFont.ascent + eventLabelInk.tightBoundingRect.y) / 2 - baselineOffset -
+           dateInk.tightBoundingRect.y - dateInk.tightBoundingRect.height / 2
         width: parent.width
         text: clockService.date
         horizontalAlignment: Text.AlignHCenter
         color: Chloe.Theme.foreground
-        font.family: Chloe.Theme.medium
-        font.pixelSize: 46
+        font.family: Chloe.Theme.thin
+        font.weight: Chloe.Theme.displayWeight
+        font.pixelSize: 60
     }
 
-    Item {
+    FontMetrics {
+        id: eventLabelFont
+        font.family: Chloe.Theme.medium
+        font.pixelSize: 20
+    }
+
+    TextMetrics {
+        id: eventLabelInk
+        font: eventLabelFont.font
+        text: "NOW"
+    }
+
+    Row {
+        id: calendar
         anchors {
             left: parent.left
             right: parent.right
-            top: date.bottom
             bottom: menu.top
+            bottomMargin: 4
             leftMargin: Chloe.Theme.margin
             rightMargin: Chloe.Theme.margin
         }
+        spacing: 12
         Repeater {
             model: [
                 { name: "NOW", title: calendarService.currentTitle, time: calendarService.currentTime },
                 { name: "NEXT", title: calendarService.upcomingTitle, time: calendarService.upcomingTime }
             ]
             Column {
-                x: index * (parent.width + 12) / 2
-                width: (parent.width - 12) / 2
-                anchors.verticalCenter: parent.verticalCenter
-                visible: modelData.title.length > 0
+                width: (calendar.width - calendar.spacing) / 2
+                opacity: modelData.title.length > 0 ? 1 : 0
                 Text {
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
                     text: modelData.name
                     color: Chloe.Theme.secondaryText
-                    font.family: Chloe.Theme.medium
-                    font.pixelSize: 20
+                    font: eventLabelFont.font
                 }
                 Text {
                     width: parent.width

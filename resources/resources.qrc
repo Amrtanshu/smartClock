@@ -21,6 +21,7 @@
         <file alias="qmldir">../qml/qmldir</file>
     </qresource>
     <qresource prefix="/fonts">
+        <file alias="RobotoCondensed-Regular.ttf">fonts/RobotoCondensed-Regular.ttf</file>
         <file alias="Roboto-Thin.ttf">fonts/Roboto-Thin.ttf</file>
         <file alias="Roboto-Medium.ttf">fonts/Roboto-Medium.ttf</file>
     </qresource>

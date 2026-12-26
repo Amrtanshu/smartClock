@@ -37,7 +37,6 @@ Item {
         height: implicitHeight
         title: "Calendar"
         actionText: "Calendars"
-        actionIcon: "settings"
         onBackRequested: root.homeRequested()
         onActionRequested: preferences.open()
     }
