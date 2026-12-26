@@ -5,6 +5,12 @@
 #include <QString>
 #include <QVector>
 
+struct WakeupSettings {
+    bool enabled = false;
+    QString calendarId;
+    QString title = QStringLiteral("Sleep");
+};
+
 struct Alarm {
     qint64 id = 0;
     int minuteOfDay = 0;
@@ -13,6 +19,7 @@ struct Alarm {
     QDate oneTimeDate;
     qint64 armedFrom = 0;
     qint64 revision = 0;
+    bool calendarManaged = false;
 };
 
 enum class AlarmState { Pending, Ringing, Snoozed, Resolved };

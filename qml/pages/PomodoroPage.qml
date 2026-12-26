@@ -66,14 +66,13 @@ Item {
         }
 
         Row {
-            width: parent.width - 40
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: 10
-            height: 56
+            height: 50
 
             ChloeButton {
                 objectName: "pomodoroPrimary"
-                width: (parent.width - 20) / 3
+                width: 150
                 variant: "primary"
                 height: parent.height
                 text: root.breakActive ? "Stop" : root.mode === PomodoroService.Focus ? "Pause"
@@ -90,7 +89,7 @@ Item {
                 }
             }
             ChloeButton {
-                width: (parent.width - 20) / 3
+                width: 150
                 variant: "secondary"
                 height: parent.height
                 text: root.breakActive ? "Skip" : "Reset"
@@ -102,7 +101,7 @@ Item {
                 }
             }
             ChloeButton {
-                width: (parent.width - 20) / 3
+                width: 150
                 variant: "secondary"
                 height: parent.height
                 text: root.breakActive ? "Extend" : root.mode === PomodoroService.Ready ? "Settings" : "Break"

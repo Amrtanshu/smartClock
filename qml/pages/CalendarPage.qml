@@ -44,7 +44,7 @@ Item {
 
     Text {
         id: status
-        anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 10 }
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: Chloe.Theme.margin }
         height: visible ? 20 : 0
         visible: text.length > 0
         text: calendarService.calendarStatus
@@ -56,7 +56,7 @@ Item {
 
     ListView {
         id: calendars
-        anchors { top: header.bottom; bottom: status.top; left: parent.left; margins: 10 }
+        anchors { top: header.bottom; bottom: status.top; left: parent.left; margins: Chloe.Theme.margin }
         width: 192
         clip: true
         spacing: 4
@@ -73,7 +73,7 @@ Item {
     }
 
     ColumnLayout {
-        anchors { left: calendars.right; right: parent.right; top: header.bottom; bottom: status.top; margins: 10 }
+        anchors { left: calendars.right; right: parent.right; top: header.bottom; bottom: status.top; margins: Chloe.Theme.margin }
         spacing: 6
 
         RowLayout {

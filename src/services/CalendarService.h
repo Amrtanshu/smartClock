@@ -3,6 +3,7 @@
 #include "../infrastructure/storage/CalendarStore.h"
 #include "../models/CalendarModel.h"
 #include <QElapsedTimer>
+#include <QMap>
 #include <QTimer>
 #include <QVariantList>
 
@@ -35,6 +36,7 @@ public:
     QString calendarStatus() const;
     QDateTime lastSuccessfulSync() const;
     bool staleData() const;
+    QMap<QString, qint64> wakeupEvents(const QString &id, const QString &title) const;
     CalendarEvents notificationEvents(const QDateTime &now) const;
 
     Q_INVOKABLE void previousDay();
@@ -47,6 +49,7 @@ public:
     Q_INVOKABLE void setPreferences(const QString &id, bool home, bool notify);
 
 signals:
+    void cachedEventsChanged();
     void eventsChanged();
     void dateChanged();
     void selectionChanged();

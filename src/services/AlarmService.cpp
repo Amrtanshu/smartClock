@@ -4,6 +4,7 @@
 #include "../infrastructure/storage/AlarmRepository.h"
 
 #include <algorithm>
+#include <QLocale>
 #include <utility>
 
 namespace {
@@ -26,13 +27,51 @@ AlarmService::~AlarmService()
     buzzer_.stopAlarm();
 }
 
-void AlarmService::start()
+void AlarmService::start(WakeupSource source)
 {
+    wakeupSource_ = std::move(source);
+    wakeup_ = repo_.wakeupSettings();
     ready_ = reload();
+    refreshWakeups();
+    emit wakeupChanged();
     if (ready_) {
         timer_.start();
         evaluate();
     }
+}
+
+QVariantMap AlarmService::wakeupSettings() const
+{
+    return {{"enabled", wakeup_.enabled}, {"calendarId", wakeup_.calendarId}, {"title", wakeup_.title}};
+}
+
+QString AlarmService::ringingTitle() const
+{
+    const auto *alarm = active_ ? find(active_->alarmId) : nullptr;
+    return alarm && alarm->calendarManaged ? QStringLiteral("Calendar wake-up") : QStringLiteral("Alarm");
+}
+
+bool AlarmService::configureWakeup(bool enabled, const QString &calendarId, const QString &title)
+{
+    const auto trimmed = title.trimmed();
+    const WakeupSettings settings{enabled, calendarId, trimmed.isEmpty() ? QStringLiteral("Sleep") : trimmed};
+    if (!ready_ || (enabled && calendarId.isEmpty()) || !repo_.saveWakeupSettings(settings)) {
+        setError(storageError);
+        return false;
+    }
+    wakeup_ = settings;
+    refreshWakeups();
+    emit wakeupChanged();
+    return error_.isEmpty();
+}
+
+void AlarmService::refreshWakeups()
+{
+    if (!ready_ || !wakeupSource_)
+        return;
+    const auto events = wakeup_.enabled ? wakeupSource_(wakeup_.calendarId, wakeup_.title) : QMap<QString, qint64>();
+    if (finishWrite(repo_.syncWakeups(wakeup_.calendarId, events)))
+        evaluate();
 }
 
 QDateTime AlarmService::wallNow() const
@@ -139,7 +178,11 @@ bool AlarmService::reload()
         return false;
     }
     state_ = std::move(loaded);
-    model_.setAlarms(state_.alarms);
+    QVector<Alarm> manual;
+    for (const auto &alarm : state_.alarms)
+        if (!alarm.calendarManaged)
+            manual.append(alarm);
+    model_.setAlarms(manual);
 
     QSet<qint64> liveIds;
     for (const auto &occurrence : state_.pending)
@@ -222,7 +265,7 @@ void AlarmService::collectRegular(const QDateTime &now)
     bool changed = false;
     const auto alarms = state_.alarms;
     for (const auto &alarm : alarms) {
-        if (!alarm.enabled)
+        if (alarm.calendarManaged || !alarm.enabled)
             continue;
         if (!alarm.weekdays) {
             const auto at = AlarmSchedule::onDate(alarm.oneTimeDate, alarm.minuteOfDay, timeZone);
@@ -275,6 +318,25 @@ bool AlarmService::syncPending(const QDateTime &now, qint64 monotonic)
     return !changed || reload();
 }
 
+bool AlarmService::duplicatesManual(const AlarmOccurrence &occurrence) const
+{
+    const auto *source = find(occurrence.alarmId);
+    if (!source || !source->calendarManaged || !occurrence.localDate.isValid())
+        return false;
+    const auto timeZone = zone();
+    const auto local = QDateTime::fromMSecsSinceEpoch(occurrence.scheduled, timeZone);
+    for (const auto &alarm : state_.alarms) {
+        if (alarm.calendarManaged || !AlarmSchedule::applies(alarm, local.date()))
+            continue;
+        const auto at = AlarmSchedule::onDate(local.date(), alarm.minuteOfDay, timeZone);
+        if (at.isValid() && at.toMSecsSinceEpoch() / 60000 == occurrence.scheduled / 60000 &&
+            at.toMSecsSinceEpoch() >= alarm.armedFrom &&
+            (alarm.enabled || state_.seen.contains(qMakePair(alarm.id, local.date()))))
+            return true;
+    }
+    return false;
+}
+
 void AlarmService::evaluate()
 {
     if (!ready_)
@@ -316,7 +378,7 @@ void AlarmService::evaluate()
             continue;
         const auto snooze = snoozeMonotonic_.constFind(occurrence.id);
         const auto age = snooze == snoozeMonotonic_.cend() ? nowMs - occurrence.scheduled : monotonic - *snooze;
-        if (age > AlarmSchedule::recoveryMs) {
+        if (age > AlarmSchedule::recoveryMs || (age >= 0 && duplicatesManual(occurrence))) {
             if (!finishWrite(repo_.resolve(occurrence.id)))
                 return;
         } else if (age >= 0 && !active_) {
@@ -344,14 +406,27 @@ void AlarmService::publishNext(const QDateTime &now, qint64 monotonic)
             earliest = at;
     };
     for (const auto &alarm : state_.alarms)
-        consider(AlarmSchedule::next(alarm, now, timeZone, state_.seen));
+        if (!alarm.calendarManaged)
+            consider(AlarmSchedule::next(alarm, now, timeZone, state_.seen));
+    QDateTime automatic;
     for (const auto &occurrence : state_.pending) {
         if (occurrence.state != AlarmState::Pending)
             continue;
         const auto snooze = snoozeMonotonic_.constFind(occurrence.id);
-        consider(snooze == snoozeMonotonic_.cend()
+        const auto at = snooze == snoozeMonotonic_.cend()
             ? QDateTime::fromMSecsSinceEpoch(occurrence.scheduled, Qt::UTC)
-            : now.addMSecs(*snooze - monotonic));
+            : now.addMSecs(*snooze - monotonic);
+        consider(at);
+        const auto *alarm = find(occurrence.alarmId);
+        if (alarm && alarm->calendarManaged && (!automatic.isValid() || at < automatic))
+            automatic = at;
+    }
+    model_.setWakeup(automatic.toTimeZone(timeZone));
+    const auto wakeupText = automatic.isValid()
+        ? QLocale::c().toString(automatic.toTimeZone(timeZone), QStringLiteral("ddd d MMM · h:mm AP")) : QString();
+    if (wakeupText != wakeupTime_) {
+        wakeupTime_ = wakeupText;
+        emit wakeupChanged();
     }
     const auto next = earliest.isValid()
         ? AlarmSchedule::timeText(earliest.toTimeZone(timeZone).time().hour() * 60 +

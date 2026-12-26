@@ -140,3 +140,13 @@ The hour, minute, AM/PM and recurrence selectors work with touch.
 ## Release baseline
 
 The `v1.0-cpp` tag identifies the exact first production C++ build. It also preserves the legacy source in Git history. The separate Python installation on Chloe remains available as a deployment fallback.
+
+### Calendar wake-up
+
+Open **Alarms → Calendar wake-up**, pick the calendar containing your sleep events,
+and enable the feature. The default title is **Sleep**, matched case-insensitively.
+Chloe uses the timed event's end, including for overnight and recurring events.
+The next wake-up appears separately from manual alarms. A manual alarm in the
+same minute takes precedence. Wake-ups use the local calendar cache and the
+regular alarm snooze, dismissal and timeout behavior. Cached events from before
+attendee information was stored need a successful refresh to become eligible.

@@ -13,7 +13,8 @@ Item {
         width: parent.width
         height: implicitHeight
         title: "Tasks"
-        backText: "Close"
+        actionText: "Save"
+        onActionRequested: taskService.save()
         onBackRequested: {
             if (taskService.save())
                 root.closeRequested()
@@ -30,6 +31,7 @@ Item {
     ListView {
         id: navigation
         anchors.left: parent.left
+        anchors.leftMargin: Chloe.Theme.margin
         anchors.top: header.bottom
         anchors.bottom: footer.top
         width: Math.round(root.width * 0.27)
@@ -95,9 +97,9 @@ Item {
     Column {
         id: heading
         anchors.left: navigation.right
-        anchors.leftMargin: 12
+        anchors.leftMargin: Chloe.Theme.margin
         anchors.right: parent.right
-        anchors.rightMargin: 12
+        anchors.rightMargin: Chloe.Theme.margin
         anchors.top: header.bottom
         anchors.topMargin: 8
 
@@ -194,32 +196,18 @@ Item {
         text: navigation.count === 0 ? "No task lists" : "No tasks"
     }
 
-    Row {
+    PageFooter {
         id: footer
-        anchors.bottom: parent.bottom
-        height: 58
-        spacing: 8
-        x: 10
-        width: parent.width - 20
-
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: Chloe.Theme.margin }
         ChloeButton {
-            width: (parent.width - 40) / 3
-            height: 50
-            text: "Save"
-            variant: "primary"
-            onClicked: taskService.save()
-        }
-        ChloeButton {
-            width: (parent.width - 40) / 3
-            height: 50
+            anchors.horizontalCenter: parent.horizontalCenter
             text: "Refresh"
             glyph: "refresh"
             variant: "secondary"
             onClicked: taskService.refresh()
         }
         ChloeButton {
-            width: (parent.width - 40) / 3
-            height: 50
+            anchors.right: parent.right
             text: "Undo delete"
             variant: "secondary"
             visible: taskService.undoAvailable

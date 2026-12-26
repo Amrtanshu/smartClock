@@ -20,15 +20,15 @@ QtObject {
     readonly property string medium: mediumFont.name
     readonly property int displayWeight: Font.Thin
     readonly property int textWeight: Font.Medium
-    readonly property int clockSize: 192
+    readonly property int clockSize: 218
     readonly property int timerSize: 156
     readonly property int headingSize: 29
     readonly property int bodySize: 22
     readonly property int smallSize: 16
-    readonly property int margin: 20
+    readonly property int margin: 8
     readonly property int spacing: 10
     readonly property int controlHeight: 50
-    readonly property int headerHeight: 62
+    readonly property int headerHeight: 48
     readonly property int radius: 5
     readonly property int shortAnimation: 90
 

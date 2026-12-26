@@ -5,6 +5,7 @@ import ".." as Chloe
 Button {
     id: button
     property string variant: "ghost"
+    property color secondaryFill: Chloe.Theme.surface
     property string glyph
     property string accessibleName: text
     property int fontPixelSize: Chloe.Theme.bodySize
@@ -24,7 +25,7 @@ Button {
         opacity: button.enabled ? 1 : 0.48
         color: button.down ? (button.variant === "primary" ? Chloe.Theme.secondaryText : Chloe.Theme.pressed) :
                button.variant === "primary" ? Chloe.Theme.accent :
-               button.variant === "secondary" ? Chloe.Theme.surface :
+               button.variant === "secondary" ? button.secondaryFill :
                button.variant === "destructive" ? Chloe.Theme.destructive : "transparent"
         border.width: button.visualFocus ? 1 : 0
         border.color: button.variant === "primary" ? Chloe.Theme.accentInk : Chloe.Theme.accent

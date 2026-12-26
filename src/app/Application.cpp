@@ -95,8 +95,12 @@ int Application::run()
             database_.open(dataDir + QStringLiteral("/chloe.sqlite3")))
             store = &calendarStore_;
     }
-    alarmService_->start();
     calendar_.start(*calendarClient_, store, calendarId, demo);
+    alarmService_->start([this](const QString &id, const QString &title) {
+        return calendar_.wakeupEvents(id, title);
+    });
+    QObject::connect(&calendar_, &CalendarService::cachedEventsChanged,
+                     alarmService_.get(), &AlarmService::refreshWakeups);
     eventNotifications_->start(calendar_, demo ? nullptr : store);
     taskService_->start();
     return app_.exec();

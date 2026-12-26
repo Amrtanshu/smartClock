@@ -34,6 +34,7 @@ Item {
                 text: modelData.name
                 glyph: modelData.icon
                 variant: "secondary"
+                secondaryFill: Chloe.Theme.pressed
                 fontPixelSize: 31
                 onClicked: root.moduleRequested(modelData.module)
             }

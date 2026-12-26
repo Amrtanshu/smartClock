@@ -37,6 +37,7 @@ private slots:
     void refreshReplacesOnlyRequestedDays();
     void failedCacheWriteRollsBack();
     void restartShowsCacheWithoutCredentials();
+    void findsWakeupFromOvernightOfflineEvent();
     void discoversReadableCalendarsAndKeepsFailedCache();
     void notificationsRespectEligibilityDeduplicationAndAlarmPriority();
 };
@@ -297,7 +298,7 @@ void CalendarTests::refreshReplacesOnlyRequestedDays()
         QSqlQuery migration(db.connection());
         QVERIFY(migration.exec("PRAGMA user_version"));
         QVERIFY(migration.next());
-        QCOMPARE(migration.value(0).toInt(), 4);
+        QCOMPARE(migration.value(0).toInt(), 5);
         migration.finish();
         CalendarStore store(db);
         QVERIFY(store.replace("calendar", CalendarStore::snapshot({event}, first, end, stamp)));
@@ -494,5 +495,30 @@ void CalendarTests::notificationsRespectEligibilityDeduplicationAndAlarmPriority
     QVERIFY(store.claimNotification(allDay));
 }
 
+
+void CalendarTests::findsWakeupFromOvernightOfflineEvent()
+{
+    QTemporaryDir folder;
+    Database db;
+    QVERIFY(db.open(":memory:"));
+    CalendarStore store(db);
+    const auto date = QDate::currentDate().addDays(1);
+    const auto end = date.startOfDay().addSecs(7 * 3600);
+    const CalendarEvent event{"recurring-instance", "sLeEp", end.addSecs(-8 * 3600), end,
+                              false, "sleep", "Sleep calendar", true};
+    QVERIFY(store.saveCalendar({"sleep", "Sleep calendar"}));
+    QVERIFY(store.replace("sleep", CalendarStore::snapshot({event}, date.addDays(-1),
+                                                           date.addDays(1), QDateTime::currentDateTimeUtc())));
+    FixtureNetwork network;
+    GoogleAuth auth(network, folder.path());
+    GoogleCalendarClient client(network, auth);
+    CalendarService service;
+    service.start(client, &store, {}, false);
+    const auto events = service.wakeupEvents("sleep", "Sleep");
+    QCOMPARE(events.size(), 1);
+    QCOMPARE(events.value(event.id), end.toMSecsSinceEpoch());
+    QVERIFY(service.wakeupEvents("other", "Sleep").isEmpty());
+    QVERIFY(service.wakeupEvents("sleep", "Nap").isEmpty());
+}
 QTEST_GUILESS_MAIN(CalendarTests)
 #include "CalendarTests.moc"

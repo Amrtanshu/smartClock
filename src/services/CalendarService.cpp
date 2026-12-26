@@ -65,6 +65,7 @@ void CalendarService::start(GoogleCalendarClient &client, CalendarStore *store,
             }
         }
         errors_.remove(request.id);
+        emit cachedEventsChanged();
         rebuildHome();
         if (selectedDay_ >= request.first && selectedDay_ < request.end)
             showDay();
@@ -102,6 +103,7 @@ void CalendarService::start(GoogleCalendarClient &client, CalendarStore *store,
     rebuildHome();
     showDay();
     emit calendarsChanged();
+    emit cachedEventsChanged();
     refresh();
 }
 
@@ -150,6 +152,7 @@ void CalendarService::acceptCalendars(const QVector<CalendarInfo> &found)
             load(entry.id, windowStart(observedToday_), windowEnd(observedToday_));
     }
     entries_ = updated;
+    emit cachedEventsChanged();
     if (!selected_.isEmpty() && std::none_of(entries_.cbegin(), entries_.cend(), [this](const CalendarInfo &entry) {
             return entry.id == selected_;
         })) {
@@ -306,6 +309,33 @@ void CalendarService::updateHome()
     currentTime_ = currentTime;
     upcomingTime_ = upcomingTime;
     emit eventsChanged();
+}
+
+QMap<QString, qint64> CalendarService::wakeupEvents(const QString &id, const QString &title) const
+{
+    QMap<QString, qint64> result;
+    const auto catalog = std::find_if(entries_.cbegin(), entries_.cend(), [&](const CalendarInfo &entry) {
+        return entry.id == id || (id == "primary" && entry.id == configured_ && entry.primary);
+    });
+    if (catalog == entries_.cend())
+        return result;
+    const auto cache = caches_.constFind(catalog->id);
+    if (cache == caches_.cend())
+        return result;
+    const auto now = QDateTime::currentDateTimeUtc();
+    for (auto date = observedToday_.addDays(-1); date < windowEnd(observedToday_); date = date.addDays(1)) {
+        const auto day = cache->constFind(date);
+        if (day == cache->cend())
+            continue;
+        for (const auto &event : day->events) {
+            // Use the last occupied day as the authoritative snapshot for overnight events.
+            if (!event.allDay && event.canNotify && !event.id.isEmpty() &&
+                event.end.addMSecs(-1).toLocalTime().date() == date && event.end >= now.addSecs(-300) &&
+                event.title.trimmed().compare(title, Qt::CaseInsensitive) == 0)
+                result.insert(event.id, event.end.toMSecsSinceEpoch());
+        }
+    }
+    return result;
 }
 
 CalendarEvents CalendarService::notificationEvents(const QDateTime &now) const

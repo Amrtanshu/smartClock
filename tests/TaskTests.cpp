@@ -188,7 +188,7 @@ void TaskTests::migratesExistingCalendarDatabase()
     QVERIFY(db.open(path));
     QSqlQuery query(db.connection());
     QVERIFY(query.exec("PRAGMA user_version") && query.next());
-    QCOMPARE(query.value(0).toInt(), 4);
+    QCOMPARE(query.value(0).toInt(), 5);
     QVERIFY(query.exec("SELECT synced_at_ms FROM calendar_sync") && query.next());
     QCOMPARE(query.value(0).toInt(), 123);
     TaskRepository repo(db);

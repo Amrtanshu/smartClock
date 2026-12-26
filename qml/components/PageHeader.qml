@@ -16,7 +16,8 @@ Item {
         id: back
         x: 8
         anchors.verticalCenter: parent.verticalCenter
-        width: 102
+        height: parent.height
+        width: Math.max(102, implicitWidth)
         text: root.backText
         glyph: "back"
         onClicked: root.backRequested()
@@ -27,7 +28,8 @@ Item {
         anchors.right: action.left
         anchors.top: parent.top
         anchors.bottom: parent.bottom
-        anchors.margins: Chloe.Theme.spacing
+        anchors.leftMargin: Chloe.Theme.margin
+        anchors.rightMargin: Chloe.Theme.margin
         sourceComponent: root.headingContent ? root.headingContent : defaultHeading
     }
 
@@ -51,7 +53,9 @@ Item {
         anchors.right: parent.right
         anchors.rightMargin: 8
         anchors.verticalCenter: parent.verticalCenter
-        width: visible ? Math.max(102, implicitWidth) : 102
+        height: root.height - 4
+        fontPixelSize: 16
+        width: visible ? implicitWidth : back.width
         visible: root.actionText.length > 0
         text: root.actionText
         glyph: root.actionIcon

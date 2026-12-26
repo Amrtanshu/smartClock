@@ -25,14 +25,13 @@ Item {
         anchors { left: parent.left; right: parent.right; top: parent.top; bottom: alarmError.top }
         visible: !root.editing
 
-        AlarmText {
+        PageHeader {
             id: heading
             width: parent.width
-            height: 68
-            text: "Alarms"
-            font.pixelSize: 49
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
+            title: "Alarms"
+            actionText: "Calendar wake-up"
+            onBackRequested: root.closeRequested()
+            onActionRequested: wakeup.open()
         }
 
         ListView {
@@ -42,8 +41,8 @@ Item {
             anchors.bottom: actions.top
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.leftMargin: 26
-            anchors.rightMargin: 26
+            anchors.leftMargin: Chloe.Theme.margin
+            anchors.rightMargin: Chloe.Theme.margin
             clip: true
             model: alarmService.alarms
             delegate: Item {
@@ -91,7 +90,12 @@ Item {
 
                     MouseArea {
                         anchors.fill: parent
-                        onClicked: root.edit(alarmId)
+                        onClicked: {
+                            if (alarmManaged)
+                                wakeup.open()
+                            else
+                                root.edit(alarmId)
+                        }
                     }
                 }
 
@@ -104,7 +108,11 @@ Item {
                     checked: alarmEnabled
                     Accessible.name: "Enable alarm at " + alarmTime
                     onToggled: {
-                        if (!alarmService.setEnabled(alarmId, checked))
+                        const saved = alarmManaged
+                            ? alarmService.configureWakeup(checked, alarmService.wakeupSettings.calendarId,
+                                                           alarmService.wakeupSettings.title)
+                            : alarmService.setEnabled(alarmId, checked)
+                        if (!saved)
                             checked = alarmEnabled
                     }
                     indicator: Rectangle {
@@ -134,22 +142,12 @@ Item {
             font.pixelSize: 35
         }
 
-        Row {
+        PageFooter {
             id: actions
-            anchors.bottom: parent.bottom
-            width: parent.width
-            height: 66
-            ChloeButton {
-                width: parent.width / 2
-                height: parent.height
-                text: "Back"
-                glyph: "back"
-                onClicked: root.closeRequested()
-            }
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: Chloe.Theme.margin }
             ChloeButton {
                 objectName: "addAlarm"
-                width: parent.width / 2
-                height: parent.height
+                anchors.centerIn: parent
                 text: "Add Alarm"
                 variant: "primary"
                 onClicked: root.edit(0)
@@ -169,12 +167,10 @@ Item {
                 Column {
                     anchors.fill: parent
 
-                    AlarmText {
+                    PageHeader {
                         width: parent.width
-                        height: 48
-                        text: root.editId ? "Edit Alarm" : "Add Alarm"
-                        font.pixelSize: 38
-                        horizontalAlignment: Text.AlignHCenter
+                        title: root.editId ? "Edit Alarm" : "Add Alarm"
+                        onBackRequested: root.editing = false
                     }
 
                     Item {
@@ -233,7 +229,7 @@ Item {
 
                     AlarmText {
                         width: parent.width
-                        height: 61
+                        height: 44
                         text: root.weekdays === 0 ? "One time · no days selected" : "Repeat on selected days"
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
@@ -242,21 +238,25 @@ Item {
 
                     Row {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        width: 700
-                        height: 56
+                        width: 444
+                        height: 48
                         spacing: 4
                         Repeater {
                             model: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
                             delegate: Rectangle {
-                                width: 96
+                                width: 60
                                 height: parent.height
-                                radius: 4
-                                color: root.weekdays & (1 << index) ? Chloe.Theme.accent : Chloe.Theme.pressed
+                                color: "transparent"
+                                Rectangle {
+                                    anchors.centerIn: parent
+                                    width: 52; height: 34; radius: 4
+                                    color: root.weekdays & (1 << index) ? Chloe.Theme.accent : Chloe.Theme.pressed
+                                }
                                 AlarmText {
                                     anchors.centerIn: parent
                                     text: modelData
                                     color: root.weekdays & (1 << index) ? Chloe.Theme.accentInk : Chloe.Theme.foreground
-                                    font.pixelSize: 28
+                                    font.pixelSize: 20
                                 }
                                 MouseArea {
                                     anchors.fill: parent
@@ -266,39 +266,95 @@ Item {
                         }
                     }
 
-                    Row {
-                        width: parent.width
-                        height: 67
-                        ChloeButton {
-                            width: parent.width / (root.editId ? 3 : 2)
-                            height: parent.height
-                            text: "Cancel"
-                            onClicked: root.editing = false
+                }
+
+                PageFooter {
+                    anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: Chloe.Theme.margin }
+                    ChloeButton {
+                        anchors.centerIn: parent
+                        width: 120
+                        text: "Save"
+                        variant: "primary"
+                        onClicked: {
+                            if (alarmService.save(root.editId, hour.currentIndex + 1,
+                                                  minute.currentIndex, period.currentIndex === 1,
+                                                  root.weekdays))
+                                root.editing = false
                         }
-                        ChloeButton {
-                            width: parent.width / (root.editId ? 3 : 2)
-                            height: parent.height
-                            text: "Save"
-                            variant: "primary"
-                            onClicked: {
-                                if (alarmService.save(root.editId, hour.currentIndex + 1,
-                                                      minute.currentIndex, period.currentIndex === 1,
-                                                      root.weekdays))
-                                    root.editing = false
-                            }
+                    }
+                    ChloeButton {
+                        anchors.right: parent.right
+                        visible: root.editId !== 0
+                        text: root.confirmDelete ? "Confirm delete" : "Delete"
+                        variant: "destructive"
+                        onClicked: {
+                            if (!root.confirmDelete)
+                                root.confirmDelete = true
+                            else if (alarmService.remove(root.editId))
+                                root.editing = false
                         }
-                        ChloeButton {
-                            visible: root.editId !== 0
-                            width: parent.width / 3
-                            height: parent.height
-                            text: root.confirmDelete ? "Confirm delete" : "Delete"
-                            variant: "destructive"
-                            onClicked: {
-                                if (!root.confirmDelete)
-                                    root.confirmDelete = true
-                                else if (alarmService.remove(root.editId))
-                                    root.editing = false
-                            }
+                    }
+                }
+            }
+        }
+    }
+
+    Popup {
+        id: wakeup
+        anchors.centerIn: Overlay.overlay
+        width: 540
+        modal: true
+        closePolicy: Popup.CloseOnEscape
+        background: Rectangle { color: Chloe.Theme.surface; radius: Chloe.Theme.radius }
+        onAboutToShow: {
+            enabledSwitch.checked = alarmService.wakeupSettings.enabled
+            titleField.text = alarmService.wakeupSettings.title
+            calendarBox.currentIndex = calendarBox.indexOfValue(alarmService.wakeupSettings.calendarId)
+        }
+        Connections {
+            target: alarmService
+            function onRingingChanged() { if (alarmService.ringing) wakeup.close() }
+        }
+        Connections {
+            target: eventNotifications
+            function onChanged() { if (eventNotifications.visible) wakeup.close() }
+        }
+        contentItem: Column {
+            spacing: Chloe.Theme.margin
+            Switch {
+                id: enabledSwitch
+                text: "Enable calendar wake-up"
+                height: 48
+                palette.windowText: Chloe.Theme.foreground
+                palette.text: Chloe.Theme.foreground
+            }
+            ComboBox {
+                id: calendarBox
+                width: parent.width; height: 48
+                model: calendarService.calendars
+                textRole: "name"
+                valueRole: "id"
+                Accessible.name: "Sleep calendar"
+            }
+            TextField {
+                id: titleField
+                width: parent.width; height: 48
+                placeholderText: "Sleep event title"
+                Accessible.name: placeholderText
+            }
+            PageFooter {
+                width: parent.width
+                Row {
+                    anchors.centerIn: parent
+                    spacing: Chloe.Theme.spacing
+                    ChloeButton { text: "Back"; onClicked: wakeup.close() }
+                    ChloeButton {
+                        text: "Save"
+                        variant: "primary"
+                        enabled: !enabledSwitch.checked || calendarBox.currentIndex >= 0
+                        onClicked: {
+                            if (alarmService.configureWakeup(enabledSwitch.checked, calendarBox.currentValue || alarmService.wakeupSettings.calendarId, titleField.text))
+                                wakeup.close()
                         }
                     }
                 }

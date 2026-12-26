@@ -6,6 +6,7 @@
         <file alias="components/AlarmTimeWheel.qml">../qml/components/AlarmTimeWheel.qml</file>
         <file alias="components/ChloeButton.qml">../qml/components/ChloeButton.qml</file>
         <file alias="components/LineIcon.qml">../qml/components/LineIcon.qml</file>
+        <file alias="components/PageFooter.qml">../qml/components/PageFooter.qml</file>
         <file alias="components/PageHeader.qml">../qml/components/PageHeader.qml</file>
         <file alias="components/TaskItem.qml">../qml/components/TaskItem.qml</file>
         <file alias="overlays/AlarmOverlay.qml">../qml/overlays/AlarmOverlay.qml</file>

@@ -148,13 +148,11 @@ Item {
             }
         }
 
-        Row {
+        PageFooter {
             width: parent.width
-            height: 58
-
             ChloeButton {
-                width: parent.width / 2
-                height: parent.height
+                anchors.centerIn: parent
+                width: 140
                 text: "Save"
                 variant: "primary"
                 onClicked: {
@@ -163,13 +161,6 @@ Item {
                     else
                         root.saveFailed = true
                 }
-            }
-            ChloeButton {
-                width: parent.width / 2
-                height: parent.height
-                text: "Cancel"
-                variant: "secondary"
-                onClicked: root.finished()
             }
         }
     }

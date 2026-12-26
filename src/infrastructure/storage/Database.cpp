@@ -50,7 +50,7 @@ bool Database::migrate()
         version = query.value(0).toInt();
     }
 
-    constexpr int latestVersion = 4;
+    constexpr int latestVersion = 5;
     if (version < 0 || version > latestVersion)
         return false;
     if (version == latestVersion)
@@ -162,6 +162,14 @@ bool Database::migrate()
                 query.exec("CREATE TABLE calendar_notified (calendar_id TEXT NOT NULL, event_id TEXT NOT NULL, "
                            "PRIMARY KEY(calendar_id,event_id))") &&
                 query.exec("PRAGMA user_version = 4");
+        }
+        if (migrated && version < 5) {
+            migrated = query.exec("CREATE TABLE calendar_wakeups (calendar_id TEXT NOT NULL, event_id TEXT NOT NULL, "
+                                  "alarm_id INTEGER NOT NULL UNIQUE REFERENCES alarms(id), "
+                                  "PRIMARY KEY(calendar_id,event_id))") &&
+                query.exec("CREATE TABLE wakeup_settings (id INTEGER PRIMARY KEY CHECK(id=1), "
+                           "enabled INTEGER NOT NULL, calendar_id TEXT NOT NULL, title TEXT NOT NULL)") &&
+                query.exec("PRAGMA user_version = 5");
         }
     }
 

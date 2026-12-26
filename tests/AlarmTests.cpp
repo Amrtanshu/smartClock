@@ -20,6 +20,7 @@ private slots:
     void interruptedRingAndPersistedSnoozeRecover();
     void alarmPreemptsPomodoroAndRepeats();
     void migrationPreservesCalendarAndTasks();
+    void calendarWakeupLifecycle();
 };
 
 namespace {
@@ -277,6 +278,8 @@ void AlarmTests::migrationPreservesCalendarAndTasks()
         Database db;
         QVERIFY(db.open(path));
         QSqlQuery q(db.connection());
+        QVERIFY(q.exec("DROP TABLE calendar_wakeups"));
+        QVERIFY(q.exec("DROP TABLE wakeup_settings"));
         QVERIFY(q.exec("DROP TABLE alarm_occurrences"));
         QVERIFY(q.exec("DROP TABLE alarms"));
         QVERIFY(q.exec("DROP TABLE calendar_notified"));
@@ -290,12 +293,73 @@ void AlarmTests::migrationPreservesCalendarAndTasks()
     QVERIFY(db.open(path));
     QSqlQuery q(db.connection());
     QVERIFY(q.exec("PRAGMA user_version") && q.next());
-    QCOMPARE(q.value(0).toInt(), 4);
+    QCOMPARE(q.value(0).toInt(), 5);
     QVERIFY(q.exec("SELECT synced_at_ms FROM calendar_sync") && q.next());
     QCOMPARE(q.value(0).toInt(), 123);
     QVERIFY(q.exec("SELECT title FROM task_lists") && q.next());
     QCOMPARE(q.value(0).toString(), QStringLiteral("Test"));
 }
 
+
+void AlarmTests::calendarWakeupLifecycle()
+{
+    QTemporaryDir folder;
+    const auto path = folder.filePath("wakeup.sqlite3");
+    auto now = QDateTime(QDate(2027, 1, 4), QTime(6, 0), Qt::UTC);
+    QMap<QString, qint64> events;
+    const auto source = [&](const QString &id, const QString &title) {
+        return id == "sleep" && title == "Sleep" ? events : QMap<QString, qint64>();
+    };
+    {
+        Database db;
+        QVERIFY(db.open(path));
+        AlarmRepository repo(db);
+        BuzzerController buzzer(BuzzerController::simulatedOutput());
+        AlarmService alarm(repo, buzzer, [&] { return now; }, {}, QTimeZone::utc());
+        alarm.start(source);
+        events["instance"] = now.addSecs(120).toMSecsSinceEpoch();
+        QVERIFY(alarm.configureWakeup(true, "sleep", ""));
+        QVERIFY(alarm.wakeupTime().contains("6:02 AM"));
+        AlarmSnapshot state;
+        QVERIFY(repo.load(state));
+        const auto id = state.pending.first().id;
+        events.clear();
+        alarm.refreshWakeups();
+        QVERIFY(alarm.wakeupTime().isEmpty());
+        events["instance"] = now.addSecs(180).toMSecsSinceEpoch();
+        alarm.refreshWakeups();
+        QVERIFY(repo.load(state));
+        QCOMPARE(state.pending.size(), 1);
+        QCOMPARE(state.pending.first().id, id);
+        QCOMPARE(alarm.alarms()->rowCount(), 1);
+    }
+    {
+        Database db;
+        QVERIFY(db.open(path));
+        AlarmRepository repo(db);
+        BuzzerController buzzer(BuzzerController::simulatedOutput());
+        AlarmService alarm(repo, buzzer, [&] { return now; }, {}, QTimeZone::utc());
+        alarm.start(source);
+        QVERIFY(alarm.wakeupSettings().value("enabled").toBool());
+        now = now.addSecs(180);
+        alarm.refreshWakeups();
+        QVERIFY(alarm.ringing());
+        QCOMPARE(alarm.ringingTitle(), QString("Calendar wake-up"));
+        alarm.dismiss();
+        alarm.refreshWakeups();
+        QVERIFY(!alarm.ringing());
+        QVERIFY(alarm.save(0, 6, 4, false, 0));
+        events["next-instance"] = now.addSecs(62).toMSecsSinceEpoch();
+        now = now.addSecs(62);
+        alarm.refreshWakeups();
+        QVERIFY(alarm.ringing());
+        QCOMPARE(alarm.ringingTitle(), QString("Alarm"));
+        alarm.dismiss();
+        alarm.refreshWakeups();
+        QVERIFY(!alarm.ringing());
+        QCOMPARE(alarm.alarms()->rowCount(), 1);
+        QVERIFY(alarm.configureWakeup(false, "sleep", "Sleep"));
+    }
+}
 QTEST_GUILESS_MAIN(AlarmTests)
 #include "AlarmTests.moc"
