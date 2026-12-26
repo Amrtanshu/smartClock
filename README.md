@@ -20,6 +20,12 @@ QT_QPA_PLATFORM=eglfs QT_QPA_EGLFS_INTEGRATION=eglfs_kms ./build/chloe --fullscr
 
 EGLFS needs exclusive access to the display. For a headless smoke run, set `QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software`.
 
+## Raspberry Pi production
+
+See the [deployment guide](deploy/README.md) for the native Release build,
+private XDG runtime paths, the `chloe.service` user unit, and update and rollback
+instructions. The production guide records the verified DSI and touch rotation.
+
 ## Google Calendar
 
 The clock starts with or without Calendar. For a credential-free demo, run `./build/chloe --mock-calendar`. Run `ctest --test-dir build --output-on-failure` for the calendar tests. Qt Network, Qt SQL and its SQLite driver (`libqt5sql5-sqlite` on Ubuntu/Debian) are required. Qt Test is required when building with `BUILD_TESTING=ON` (the default).

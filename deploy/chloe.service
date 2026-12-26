@@ -1,1 +1,24 @@
-# Reserved for the Chloe deployment unit.
+[Unit]
+Description=Chloe desk assistant (Qt Quick)
+Conflicts=smartclock.service chloe-cpp-preview.service
+After=smartclock.service chloe-cpp-preview.service
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=exec
+WorkingDirectory=%h/dev/smartClock-cpp
+Environment=QT_QPA_PLATFORM=eglfs
+Environment=QT_QPA_EGLFS_INTEGRATION=eglfs_kms
+Environment=QT_QPA_EGLFS_HIDECURSOR=1
+Environment=QT_QUICK_CONTROLS_STYLE=Default
+Environment=QSG_INFO=1
+Environment="QT_LOGGING_RULES=qt.qpa.input=true;qt.qpa.eglfs.kms=true"
+ExecStart=%h/dev/smartClock-cpp/build/chloe --fullscreen --gpio-buzzer /dev/gpiochip0
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=12s
+UMask=0077
+
+[Install]
+WantedBy=default.target
